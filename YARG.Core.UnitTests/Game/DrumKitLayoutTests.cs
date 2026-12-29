@@ -81,6 +81,17 @@ public class DrumKitLayoutTests
         Assert.That(lanes.Single(i => i.Piece.Type == FloorTom).Pads, Is.EqualTo(new[] { EliteDrumPad.Tom3 }));
     }
 
+    [TestCase(RackTom, RackTom, RackTom)]
+    [TestCase(RackTom, RackTom, FloorTom)]
+    [TestCase(RackTom, FloorTom, FloorTom)]
+    [TestCase(FloorTom, FloorTom, FloorTom)]
+    public void ThreeToms_EachHaveTheirOwnPad(params DrumKitPieceType[] toms)
+    {
+        var lanes = Kit(new[] { HiHat, Snare }.Concat(toms).Append(Ride).ToArray()).BuildLanes();
+        Assert.That(lanes.Where(i => i.Piece.Type is RackTom or FloorTom).Select(i => i.Pads.Single()),
+            Is.EqualTo(new[] { EliteDrumPad.Tom1, EliteDrumPad.Tom2, EliteDrumPad.Tom3 }));
+    }
+
     [TestCase(HiHat, Crash, Snare, RackTom, RackTom, FloorTom, Ride, Crash)]
     [TestCase(HiHat, Snare, RackTom, FloorTom, FloorTom, Ride)]
     [TestCase(Snare, RackTom, RackTom, RackTom, RackTom)]
