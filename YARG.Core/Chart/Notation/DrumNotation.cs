@@ -82,12 +82,15 @@ namespace YARG.Core.Chart
         // As a part of a beat. Less than half the distance between the closest positions of different divisions.
         private const double TOLERANCE = 1 / 96.0;
 
-        public static List<DrumNotationMeasure> Create(InstrumentDifficulty<DrumNote> chart, SyncTrack syncTrack)
+        /// <param name="chart">The notes to write.</param>
+        /// <param name="syncTrack">The song's measures.</param>
+        /// <param name="songEnd">Where to write empty measures up to, if the song goes on after the last note.</param>
+        public static List<DrumNotationMeasure> Create(InstrumentDifficulty<DrumNote> chart, SyncTrack syncTrack, uint songEnd = 0)
         {
             var measures = new List<DrumNotationMeasure>();
             var hands = new Voice(chart, isFeet: false);
             var feet = new Voice(chart, isFeet: true);
-            uint lastTick = chart.Notes.Count > 0 ? chart.Notes[^1].Tick : 0;
+            uint lastTick = Math.Max(songEnd, chart.Notes.Count > 0 ? chart.Notes[^1].Tick : 0);
 
             var timeSignatures = syncTrack.TimeSignatures;
             for (int i = 0; i < timeSignatures.Count; i++)
