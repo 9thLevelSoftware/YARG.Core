@@ -96,6 +96,8 @@ namespace MoonscraperChartEditor.Song
             ProDrums_Accent = 1 << 5,
             ProDrums_Ghost = 1 << 6,
             ProDrums_Flam = 1 << 25,
+            ProDrums_OpenHiHat = 1 << 26,
+            ProDrums_ClosedHiHat = 1 << 27,
 
             // Generic flag that mainly represents mechanics from Guitar Hero's Expert+ filtered drum notes such as Double Kick. This may apply to any difficulty now though.
             InstrumentPlus = 1 << 7,

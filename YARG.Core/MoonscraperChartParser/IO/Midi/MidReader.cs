@@ -203,6 +203,7 @@ namespace MoonscraperChartEditor.Song.IO
             }
 
             bool beatsRead = false;
+            TrackChunk? realDrumsTrack = null;
             for (int i = 1; i < midi.Chunks.Count; i++)
             {
                 var chunk = midi.Chunks[i];
@@ -219,6 +220,11 @@ namespace MoonscraperChartEditor.Song.IO
                 }
 
                 string trackName = GetRecognizedTrackName(track);
+                if (trackName == MidIOHelper.DRUMS_REAL_TRACK)
+                {
+                    realDrumsTrack ??= track;
+                }
+
                 switch (trackName)
                 {
                     case MidIOHelper.BEAT_TRACK:
@@ -284,7 +290,44 @@ namespace MoonscraperChartEditor.Song.IO
                 }
             }
 
+            if (realDrumsTrack is not null)
+            {
+                CopyOpenHiHats(settings, realDrumsTrack, song);
+            }
+
             return song;
+        }
+
+        /// <summary>
+        /// Phase Shift's real drums track is skipped if there is a regular drums track, but it's the one that says
+        /// which hi-hats are open.
+        /// </summary>
+        private static void CopyOpenHiHats(ParseSettings settings, TrackChunk realDrumsTrack, MoonSong song)
+        {
+            const MoonSong.MoonInstrument drums = MoonSong.MoonInstrument.Drums;
+
+            var realDrums = new MoonSong(song.resolution);
+            ReadNotes(ref settings, realDrumsTrack, realDrums, drums);
+
+            foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
+            {
+                var openTicks = new HashSet<uint>();
+                foreach (var note in realDrums.GetChart(drums, difficulty).notes)
+                {
+                    if ((note.flags & MoonNote.Flags.ProDrums_OpenHiHat) != 0)
+                    {
+                        openTicks.Add(note.tick);
+                    }
+                }
+
+                foreach (var note in song.GetChart(drums, difficulty).notes)
+                {
+                    if (note.drumPad == MoonNote.DrumPad.Yellow && openTicks.Contains(note.tick))
+                    {
+                        note.flags |= MoonNote.Flags.ProDrums_OpenHiHat;
+                    }
+                }
+            }
         }
 
         private static void ReadSync(TrackChunk track, MoonSong song)
@@ -1061,6 +1104,42 @@ namespace MoonscraperChartEditor.Song.IO
                 eventProcessParams.sysexProcessList.Add((ref EventProcessParams processParams) =>
                 {
                     ProcessEventAsGuitarForcedTypePostDelay(ref processParams, startTick, endTick, diff, noteType);
+                });
+            }
+        }
+
+        private static void ProcessSysExEventPairAsOpenHiHat(ref EventProcessParams eventProcessParams)
+        {
+            var timedEvent = eventProcessParams.timedEvent;
+            if (timedEvent.midiEvent is not PhaseShiftSysEx startEvent)
+            {
+                YargLogger.FailFormat("Wrong note event type! Expected: {0}, Actual: {1}",
+                    typeof(PhaseShiftSysEx), timedEvent.midiEvent.GetType());
+                return;
+            }
+
+            uint startTick = (uint) timedEvent.startTick;
+            uint endTick = (uint) timedEvent.endTick;
+
+            foreach (var diff in EnumExtensions<MoonSong.Difficulty>.Values)
+            {
+                if (startEvent.difficulty != PhaseShiftSysEx.Difficulty.All &&
+                    PhaseShiftSysEx.SysExDiffToMsDiff[startEvent.difficulty] != diff)
+                {
+                    continue;
+                }
+
+                eventProcessParams.sysexProcessList.Add((ref EventProcessParams processParams) =>
+                {
+                    foreach (var note in processParams.song.GetChart(processParams.instrument, diff).notes)
+                    {
+                        // The end of the phrase is exclusive, unless the phrase has no length
+                        bool isInPhrase = note.tick >= startTick && (note.tick < endTick || note.tick == startTick);
+                        if (isInPhrase && note.drumPad == MoonNote.DrumPad.Yellow)
+                        {
+                            note.flags |= MoonNote.Flags.ProDrums_OpenHiHat;
+                        }
+                    }
                 });
             }
         }

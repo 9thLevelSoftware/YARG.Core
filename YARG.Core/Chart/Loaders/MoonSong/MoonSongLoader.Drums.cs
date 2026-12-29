@@ -481,6 +481,23 @@ namespace YARG.Core.Chart
                 flags |= DrumNoteFlags.Flam;
             }
 
+            // Hi-hat markers cover every yellow note, but some of those are toms
+            bool isYellowTom = _settings.DrumsType == DrumsType.FourLane &&
+                moonNote.drumPad == DrumPad.Yellow && (moonNote.flags & Flags.ProDrums_Cymbal) == 0;
+            if (isYellowTom)
+            {
+                return flags;
+            }
+
+            if ((moonNote.flags & MoonNote.Flags.ProDrums_OpenHiHat) != 0)
+            {
+                flags |= DrumNoteFlags.OpenHiHat;
+            }
+            else if ((moonNote.flags & MoonNote.Flags.ProDrums_ClosedHiHat) != 0)
+            {
+                flags |= DrumNoteFlags.ClosedHiHat;
+            }
+
             return flags;
         }
 

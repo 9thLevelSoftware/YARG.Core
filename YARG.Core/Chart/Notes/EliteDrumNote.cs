@@ -52,6 +52,10 @@ namespace YARG.Core.Chart
             Pad = other.Pad;
             Dynamics = other.Dynamics;
             IsDoubleKick = other.IsDoubleKick;
+            HatState = other.HatState;
+            HatPedalType = other.HatPedalType;
+            IsFlam = other.IsFlam;
+            ChannelFlag = other.ChannelFlag;
 
             DrumFlags = _drumFlags = other._drumFlags;
 

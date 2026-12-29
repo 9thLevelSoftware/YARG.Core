@@ -251,6 +251,16 @@ namespace YARG.Core.Chart
                     _ => MoonNote.Flags.None
                 };
 
+                if (eliteDrumNote.Pad is (int) EliteDrumPad.HiHat)
+                {
+                    flags |= eliteDrumNote.HatState switch
+                    {
+                        EliteDrumsHatState.Open   => MoonNote.Flags.ProDrums_OpenHiHat,
+                        EliteDrumsHatState.Closed => MoonNote.Flags.ProDrums_ClosedHiHat,
+                        _                         => MoonNote.Flags.None
+                    };
+                }
+
                 var mainNote = new MoonNote(eliteDrumNote.Tick, -1, 0, flags)
                 {
                     drumPad = pad.Value

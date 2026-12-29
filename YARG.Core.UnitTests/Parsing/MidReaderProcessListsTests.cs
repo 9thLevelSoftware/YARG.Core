@@ -499,6 +499,80 @@ public class MidReaderProcessListsTests
     }
 
     [Test]
+    public void SongChart_PhaseShiftOpenHiHat_MarksYellowCymbals()
+    {
+        var kick = MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Expert];
+        var settings = ParseSettings.Default_Midi;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            PhaseShift(0, 0x05, start: true),
+            PhaseShift(480, 0x05, start: false),
+            Note(0, 60, kick + 1),
+            Note(0, 60, kick + 2),
+            Note(240, 300, kick + 2),
+            Note(240, 300, MidIOHelper.PAD_TO_CYMBAL_LOOKUP[DrumPad.Yellow]),
+            Note(480, 540, kick + 2)));
+
+        var songChart = SongChart.FromMidi(in settings, midi);
+        var notes = songChart.GetDrumsTrack(Instrument.ProDrums).GetDifficulty(YARG.Core.Difficulty.Expert).Notes;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(notes, Has.Count.EqualTo(3));
+            Assert.That(notes[0].IsOpenHiHat, Is.False, "Snare");
+            Assert.That(notes[0].ChildNotes.Single().IsOpenHiHat, Is.True, "Cymbal in the phrase");
+            Assert.That(notes[1].IsOpenHiHat, Is.False, "Tom in the phrase");
+            Assert.That(notes[2].IsOpenHiHat, Is.False, "Cymbal at the end of the phrase");
+        }
+    }
+
+    [Test]
+    public void SongChart_PhaseShiftRealDrums_OnlyAddsOpenHiHats([Values] bool realDrumsFirst)
+    {
+        var yellow = MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Expert] + 2;
+        var settings = ParseSettings.Default_Midi;
+        var regular = MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(0, 60, yellow),
+            Note(240, 300, yellow));
+        var real = MakeTrack(MidIOHelper.DRUMS_REAL_TRACK,
+            PhaseShift(0, 0x05, start: true),
+            PhaseShift(60, 0x05, start: false),
+            Note(0, 60, yellow),
+            Note(240, 300, yellow),
+            Note(480, 540, yellow));
+        var midi = realDrumsFirst ? MakeMidi(real, regular) : MakeMidi(regular, real);
+
+        var songChart = SongChart.FromMidi(in settings, midi);
+        var notes = songChart.GetDrumsTrack(Instrument.ProDrums).GetDifficulty(YARG.Core.Difficulty.Expert).Notes;
+
+        Assert.That(notes.Select(note => note.IsOpenHiHat), Is.EqualTo(new[] { true, false }));
+    }
+
+    [Test]
+    public void SongChart_EliteDrumsHatStates_CarryOverToProDrums()
+    {
+        var start = MidIOHelper.ELITE_DRUMS_DIFF_START_LOOKUP[Difficulty.Expert];
+        var hiHat = start + 2;
+        var settings = ParseSettings.Default_Midi;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.ELITE_DRUMS_TRACK,
+            Note(0, 60, hiHat),
+            // Closed for as long as the pedal is held
+            Note(240, 300, start - 2),
+            Note(240, 300, hiHat),
+            Note(480, 540, start + 14),
+            Note(480, 540, hiHat),
+            Note(720, 780, start + 7)));
+
+        var songChart = SongChart.FromMidi(in settings, midi);
+        var notes = songChart.GetDrumsTrack(Instrument.ProDrums).GetDifficulty(YARG.Core.Difficulty.Expert).Notes;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(notes.Select(note => note.IsOpenHiHat), Is.EqualTo(new[] { true, false, false, false }));
+            Assert.That(notes.Select(note => note.IsClosedHiHat), Is.EqualTo(new[] { false, true, false, false }));
+        }
+    }
+
+    [Test]
     public void GuitarForcingMarkers_ApplyAfterNotesAreParsed()
     {
         var green = MidIOHelper.GUITAR_DIFF_START_LOOKUP[Difficulty.Expert];
@@ -735,7 +809,9 @@ public class MidReaderProcessListsTests
         return new TimedMidiEvent(tick, new MidiTextEvent(text));
     }
 
-    private static TimedMidiEvent PhaseShiftTap(long tick, bool start)
+    private static TimedMidiEvent PhaseShiftTap(long tick, bool start) => PhaseShift(tick, 0x04, start);
+
+    private static TimedMidiEvent PhaseShift(long tick, byte phraseCode, bool start)
     {
         return new TimedMidiEvent(tick, new NormalSysExEvent(new byte[]
         {
@@ -744,7 +820,7 @@ public class MidReaderProcessListsTests
             0x00,
             0x00,
             0x03,
-            0x04,
+            phraseCode,
             (byte) (start ? 0x01 : 0x00),
             0xF7,
         }));
