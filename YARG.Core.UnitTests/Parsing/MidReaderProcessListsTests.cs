@@ -499,6 +499,33 @@ public class MidReaderProcessListsTests
     }
 
     [Test]
+    public void SongChart_PhaseShiftOpenHiHat_MarksYellowCymbals()
+    {
+        var kick = MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Expert];
+        var settings = ParseSettings.Default_Midi;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            PhaseShift(0, 0x05, start: true),
+            PhaseShift(480, 0x05, start: false),
+            Note(0, 60, kick + 1),
+            Note(0, 60, kick + 2),
+            Note(240, 300, kick + 2),
+            Note(240, 300, MidIOHelper.PAD_TO_CYMBAL_LOOKUP[DrumPad.Yellow]),
+            Note(480, 540, kick + 2)));
+
+        var songChart = SongChart.FromMidi(in settings, midi);
+        var notes = songChart.GetDrumsTrack(Instrument.ProDrums).GetDifficulty(YARG.Core.Difficulty.Expert).Notes;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(notes, Has.Count.EqualTo(3));
+            Assert.That(notes[0].IsOpenHiHat, Is.False, "Snare");
+            Assert.That(notes[0].ChildNotes.Single().IsOpenHiHat, Is.True, "Cymbal in the phrase");
+            Assert.That(notes[1].IsOpenHiHat, Is.False, "Tom in the phrase");
+            Assert.That(notes[2].IsOpenHiHat, Is.False, "Cymbal at the end of the phrase");
+        }
+    }
+
+    [Test]
     public void SongChart_EliteDrumsHatStates_CarryOverToProDrums()
     {
         var start = MidIOHelper.ELITE_DRUMS_DIFF_START_LOOKUP[Difficulty.Expert];
@@ -760,7 +787,9 @@ public class MidReaderProcessListsTests
         return new TimedMidiEvent(tick, new MidiTextEvent(text));
     }
 
-    private static TimedMidiEvent PhaseShiftTap(long tick, bool start)
+    private static TimedMidiEvent PhaseShiftTap(long tick, bool start) => PhaseShift(tick, 0x04, start);
+
+    private static TimedMidiEvent PhaseShift(long tick, byte phraseCode, bool start)
     {
         return new TimedMidiEvent(tick, new NormalSysExEvent(new byte[]
         {
@@ -769,7 +798,7 @@ public class MidReaderProcessListsTests
             0x00,
             0x00,
             0x03,
-            0x04,
+            phraseCode,
             (byte) (start ? 0x01 : 0x00),
             0xF7,
         }));

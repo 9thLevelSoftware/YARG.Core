@@ -1065,6 +1065,42 @@ namespace MoonscraperChartEditor.Song.IO
             }
         }
 
+        private static void ProcessSysExEventPairAsOpenHiHat(ref EventProcessParams eventProcessParams)
+        {
+            var timedEvent = eventProcessParams.timedEvent;
+            if (timedEvent.midiEvent is not PhaseShiftSysEx startEvent)
+            {
+                YargLogger.FailFormat("Wrong note event type! Expected: {0}, Actual: {1}",
+                    typeof(PhaseShiftSysEx), timedEvent.midiEvent.GetType());
+                return;
+            }
+
+            uint startTick = (uint) timedEvent.startTick;
+            uint endTick = (uint) timedEvent.endTick;
+
+            foreach (var diff in EnumExtensions<MoonSong.Difficulty>.Values)
+            {
+                if (startEvent.difficulty != PhaseShiftSysEx.Difficulty.All &&
+                    PhaseShiftSysEx.SysExDiffToMsDiff[startEvent.difficulty] != diff)
+                {
+                    continue;
+                }
+
+                eventProcessParams.sysexProcessList.Add((ref EventProcessParams processParams) =>
+                {
+                    foreach (var note in processParams.song.GetChart(processParams.instrument, diff).notes)
+                    {
+                        // The end of the phrase is exclusive, unless the phrase has no length
+                        bool isInPhrase = note.tick >= startTick && (note.tick < endTick || note.tick == startTick);
+                        if (isInPhrase && note.drumPad == MoonNote.DrumPad.Yellow)
+                        {
+                            note.flags |= MoonNote.Flags.ProDrums_OpenHiHat;
+                        }
+                    }
+                });
+            }
+        }
+
         private static void ProcessSysExEventPairAsOpenNoteModifier(ref EventProcessParams eventProcessParams)
         {
             var timedEvent = eventProcessParams.timedEvent;

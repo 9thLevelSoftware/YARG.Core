@@ -77,7 +77,13 @@ namespace YARG.Core.Chart
             IsDoubleKick = other.IsDoubleKick;
             Stem = other.Stem;
 
-            DrumFlags = _drumFlags = other._drumFlags;
+            _drumFlags = other._drumFlags;
+            if (pad != other.Pad)
+            {
+                // Whatever is on the new pad, it isn't the hi-hat
+                _drumFlags &= ~(DrumNoteFlags.OpenHiHat | DrumNoteFlags.ClosedHiHat);
+            }
+            DrumFlags = _drumFlags;
 
             _padMask = 1 << pad;
         }

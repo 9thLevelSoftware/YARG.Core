@@ -169,6 +169,7 @@ namespace MoonscraperChartEditor.Song.IO
 
         private static readonly Dictionary<PhaseShiftSysEx.PhraseCode, EventProcessFn> DrumsSysExProcessMap = new()
         {
+            { PhaseShiftSysEx.PhraseCode.RealDrums_HihatOpen, ProcessSysExEventPairAsOpenHiHat },
         };
 
         private static readonly Dictionary<PhaseShiftSysEx.PhraseCode, EventProcessFn> VocalsSysExProcessMap = new()
