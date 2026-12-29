@@ -128,8 +128,16 @@ namespace YARG.Core.Chart
         /// </summary>
         public void ApplyTo(SongChart chart)
         {
-            ApplyTo(chart.ProDrums, chart.SyncTrack, pad => pad);
+            ApplyTo(chart.ProDrums, chart.SyncTrack);
             ApplyTo(chart.FourLaneDrums, chart.SyncTrack, ToFourLane);
+        }
+
+        /// <summary>
+        /// Changes a Pro Drums track on its own.
+        /// </summary>
+        public void ApplyTo(InstrumentTrack<DrumNote> proDrums, SyncTrack syncTrack)
+        {
+            ApplyTo(proDrums, syncTrack, pad => pad);
         }
 
         /// <summary>
