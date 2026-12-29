@@ -67,10 +67,6 @@ namespace YARG.Core.Chart
     /// </summary>
     public class DrumNotationSystem
     {
-        public const float TOP = 10.5f;
-        public const float BOTTOM = -4.5f;
-        public const float HEIGHT = TOP - BOTTOM;
-
         internal readonly List<DrumNotationGlyph> GlyphList = new();
         internal readonly List<DrumNotationBar> BarList = new();
         internal readonly List<DrumNotationHead> HeadList = new();
@@ -172,11 +168,55 @@ namespace YARG.Core.Chart
         private const float MIN_COLUMN_WIDTH = 2.2f;
         private const float MAX_STRETCH = 1.8f;
 
+        private const float MIN_TOP = 10.5f;
+        private const float MIN_BOTTOM = -4.5f;
+        private const float EDGE_SPACE = 0.3f;
+
         public IReadOnlyList<DrumNotationSystem> Systems { get; }
+
+        /// <summary>How far above the bottom staff line to leave room. The same for every line of music.</summary>
+        public float Top { get; }
+        /// <summary>How far below the bottom staff line to leave room. Negative.</summary>
+        public float Bottom { get; }
+        /// <summary>The distance from one line of music to the next.</summary>
+        public float Height => Top - Bottom;
 
         private DrumNotationLayout(List<DrumNotationSystem> systems)
         {
             Systems = systems;
+            Top = MIN_TOP;
+            Bottom = MIN_BOTTOM;
+            foreach (var system in systems)
+            {
+                foreach (var glyph in system.Glyphs)
+                {
+                    var (below, above) = GetMarkExtent(glyph.Character);
+                    Top = Math.Max(Top, glyph.Y + above + EDGE_SPACE);
+                    Bottom = Math.Min(Bottom, glyph.Y + below - EDGE_SPACE);
+                }
+
+                foreach (var bar in system.Bars)
+                {
+                    Top = Math.Max(Top, bar.Top + EDGE_SPACE);
+                    Bottom = Math.Min(Bottom, bar.Bottom - EDGE_SPACE);
+                }
+            }
+        }
+
+        /// <summary>
+        /// How far the signs that go outside the stems reach from their origin. No other sign gets past a stem.
+        /// </summary>
+        private static (float Below, float Above) GetMarkExtent(char character)
+        {
+            return character switch
+            {
+                ACCENT_ABOVE => (0f, 0.98f),
+                ACCENT_BELOW => (-0.98f, 0f),
+                OPEN         => (0f, 0.8f),
+                CLOSED       => (0f, 1.09f),
+                TRIPLET      => (-0.03f, 1.5f),
+                _            => (0f, 0f),
+            };
         }
 
         /// <param name="measures">What to lay out, from <see cref="DrumNotation.Create"/>.</param>
@@ -340,11 +380,18 @@ namespace YARG.Core.Chart
             {
                 // Rests come in the order whole, half, quarter, and so on. A whole rest hangs from the line above.
                 float x = system.GetColumnX(rest.Tick);
+                float y = restY!.Value;
                 int kind = GetPower(rest.Value);
-                AddGlyph(system, (char) (REST_WHOLE + kind), x, kind == 0 ? restY!.Value + 1f : restY!.Value);
+                if (y == RAISED_REST_Y)
+                {
+                    // The shorter a rest, the further down it goes
+                    y += rest.Value >= 64 ? 2f : rest.Value >= 16 ? 1f : 0f;
+                }
+
+                AddGlyph(system, (char) (REST_WHOLE + kind), x, kind == 0 ? y + 1f : y);
                 if (rest.IsDotted)
                 {
-                    AddGlyph(system, DOT, x + 1.5f, restY.Value + 0.5f);
+                    AddGlyph(system, DOT, x + 1.5f, y + 0.5f);
                 }
             }
 
@@ -364,7 +411,7 @@ namespace YARG.Core.Chart
             {
                 float stemEnd = hasBeam && note.Value >= 8 ? beamY : GetStemEnd(note);
                 AddNote(system, note, isFeet, stemEnd, hasFlag: !hasBeam && note.Value >= 8);
-                outside = isFeet ? Math.Min(outside, stemEnd) : Math.Max(outside, stemEnd + GetMarkHeight(note));
+                outside = isFeet ? Math.Min(outside, stemEnd - GetMarkHeight(note)) : Math.Max(outside, stemEnd + GetMarkHeight(note));
             }
 
             if (hasBeam)
@@ -377,7 +424,7 @@ namespace YARG.Core.Chart
                 float left = system.GetColumnX(symbols[0].Tick);
                 float right = system.GetColumnX(symbols[^1].Tick) + HEAD_WIDTH;
                 float middle = (left + right) / 2;
-                float y = isFeet ? outside - 1.6f : outside + 0.4f;
+                float y = isFeet ? outside - 1.9f : outside + 0.4f;
                 AddGlyph(system, TRIPLET, middle - 0.55f, y);
 
                 // The beam already shows which notes belong together, unless some aren't on it
