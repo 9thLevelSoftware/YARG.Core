@@ -58,6 +58,11 @@ namespace YARG.Core.Game
     {
         public List<DrumKitPiece> Pieces = new();
 
+        public DrumKitLayout Clone()
+        {
+            return new DrumKitLayout { Pieces = Pieces.Select(i => new DrumKitPiece(i.Type, i.X)).ToList() };
+        }
+
         /// <summary>
         /// Gives every charted pad a lane, ordered as the kit is laid out from left to right.
         /// Pads the kit has no piece for share the lane of the closest substitute, so any chart stays playable.
@@ -66,30 +71,20 @@ namespace YARG.Core.Game
         /// <exception cref="InvalidOperationException">The kit has nothing but kicks.</exception>
         public List<DrumKitLane> BuildLanes()
         {
-            var pieces = Pieces.Where(i => i.Type != DrumKitPieceType.Kick).OrderBy(i => i.X).ToList();
+            var pieces = GetPlayedPieces();
             if (pieces.Count == 0)
             {
                 throw new InvalidOperationException("A drum kit needs at least one drum or cymbal besides the kick.");
             }
 
-            var owners = new Dictionary<EliteDrumPad, DrumKitPiece>();
-            AssignSingle(owners, pieces, DrumKitPieceType.Snare, EliteDrumPad.Snare);
-            AssignSingle(owners, pieces, DrumKitPieceType.HiHat, EliteDrumPad.HiHat);
-            AssignSingle(owners, pieces, DrumKitPieceType.Ride, EliteDrumPad.Ride);
-            AssignToms(owners, pieces);
-            AssignCrashes(owners, pieces);
-
-            // Resolve against the real pieces only, so that substitutes do not chain through each other
-            var native = new Dictionary<EliteDrumPad, DrumKitPiece>(owners);
-            foreach (var (pad, substitutes) in SUBSTITUTES)
+            var native = GetNativePads(pieces);
+            var owners = new Dictionary<EliteDrumPad, DrumKitPiece>(native);
+            foreach (var pad in SUBSTITUTES.Keys)
             {
-                if (native.ContainsKey(pad))
+                if (!native.ContainsKey(pad))
                 {
-                    continue;
+                    owners[pad] = native[FindSubstitute(pad, native.ContainsKey) ?? native.Keys.First()];
                 }
-
-                var substitute = substitutes.Where(native.ContainsKey).Select(i => native[i]).FirstOrDefault();
-                owners[pad] = substitute ?? pieces[0];
             }
 
             return pieces
@@ -100,20 +95,67 @@ namespace YARG.Core.Game
         }
 
         /// <summary>
-        /// The equivalent lane order for Pro Drums charts, which have one crash and always show all seven lanes.
-        /// A lane whose piece is missing from the kit is placed next to its substitute.
+        /// The equivalent lane order for Pro Drums charts, which only have one crash.
+        /// Pads the kit has no piece for are left out; <see cref="GetProDrumsSubstitute"/> says where their notes go.
         /// </summary>
         public DrumsHighwayItem[] BuildProDrumsOrdering()
         {
-            var ordering = new List<DrumsHighwayItem>();
-            foreach (var pad in BuildLanes().SelectMany(i => i.Pads))
+            var pieces = GetPlayedPieces();
+            var native = GetNativePads(pieces);
+            return pieces
+                .SelectMany(piece => native.Where(i => i.Value == piece).Select(i => i.Key))
+                .Where(PRO_DRUMS_PADS.ContainsKey)
+                .Select(i => PRO_DRUMS_PADS[i].Item)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// Finds the pad that takes over a Pro Drums pad which has no lane in the given ordering.
+        /// Returns the pad itself if it has a lane, or if nothing can stand in for it.
+        /// </summary>
+        public static FourLaneDrumPad GetProDrumsSubstitute(FourLaneDrumPad pad, IReadOnlyCollection<DrumsHighwayItem> ordering)
+        {
+            var elitePad = PRO_DRUMS_PADS.Where(i => i.Value.Pad == pad).Select(i => (EliteDrumPad?) i.Key).FirstOrDefault();
+            if (elitePad is null || HasLane(elitePad.Value))
             {
-                if (PRO_DRUMS_ITEMS.TryGetValue(pad, out var item))
+                return pad;
+            }
+
+            return FindSubstitute(elitePad.Value, HasLane) is { } substitute ? PRO_DRUMS_PADS[substitute].Pad : pad;
+
+            bool HasLane(EliteDrumPad candidate) => PRO_DRUMS_PADS.TryGetValue(candidate, out var entry) &&
+                (ordering.Contains(entry.Item) || (entry.Combined is { } combined && ordering.Contains(combined)));
+        }
+
+        private List<DrumKitPiece> GetPlayedPieces()
+        {
+            return Pieces.Where(i => i.Type != DrumKitPieceType.Kick).OrderBy(i => i.X).ToList();
+        }
+
+        private static Dictionary<EliteDrumPad, DrumKitPiece> GetNativePads(List<DrumKitPiece> pieces)
+        {
+            var native = new Dictionary<EliteDrumPad, DrumKitPiece>();
+            AssignSingle(native, pieces, DrumKitPieceType.Snare, EliteDrumPad.Snare);
+            AssignSingle(native, pieces, DrumKitPieceType.HiHat, EliteDrumPad.HiHat);
+            AssignSingle(native, pieces, DrumKitPieceType.Ride, EliteDrumPad.Ride);
+            AssignToms(native, pieces);
+            AssignCrashes(native, pieces);
+            return native;
+        }
+
+        /// <summary>
+        /// Picks the closest available pad, or failing that any other available one.
+        /// </summary>
+        private static EliteDrumPad? FindSubstitute(EliteDrumPad pad, Func<EliteDrumPad, bool> isAvailable)
+        {
+            foreach (var candidate in SUBSTITUTES[pad].Concat(SUBSTITUTES.Keys))
+            {
+                if (isAvailable(candidate))
                 {
-                    ordering.Add(item);
+                    return candidate;
                 }
             }
-            return ordering.ToArray();
+            return null;
         }
 
         private static void AssignSingle(Dictionary<EliteDrumPad, DrumKitPiece> owners, List<DrumKitPiece> pieces,
@@ -188,28 +230,30 @@ namespace YARG.Core.Game
             return hiHat != null && far != null && hiHat.X > far.X;
         }
 
-        private static readonly (EliteDrumPad Pad, EliteDrumPad[] Substitutes)[] SUBSTITUTES =
+        private static readonly Dictionary<EliteDrumPad, EliteDrumPad[]> SUBSTITUTES = new()
         {
-            (EliteDrumPad.HatPedal, new[] { EliteDrumPad.HiHat, EliteDrumPad.Ride, EliteDrumPad.LeftCrash }),
-            (EliteDrumPad.HiHat, new[] { EliteDrumPad.Ride, EliteDrumPad.LeftCrash, EliteDrumPad.Snare }),
-            (EliteDrumPad.Ride, new[] { EliteDrumPad.RightCrash, EliteDrumPad.HiHat, EliteDrumPad.Tom3 }),
-            (EliteDrumPad.LeftCrash, new[] { EliteDrumPad.Ride, EliteDrumPad.HiHat, EliteDrumPad.Tom1 }),
-            (EliteDrumPad.RightCrash, new[] { EliteDrumPad.Ride, EliteDrumPad.HiHat, EliteDrumPad.Tom3 }),
-            (EliteDrumPad.Tom1, new[] { EliteDrumPad.Tom2, EliteDrumPad.Tom3, EliteDrumPad.Snare }),
-            (EliteDrumPad.Tom2, new[] { EliteDrumPad.Tom1, EliteDrumPad.Tom3, EliteDrumPad.Snare }),
-            (EliteDrumPad.Tom3, new[] { EliteDrumPad.Tom2, EliteDrumPad.Tom1, EliteDrumPad.Snare }),
-            (EliteDrumPad.Snare, new[] { EliteDrumPad.Tom1, EliteDrumPad.Tom2, EliteDrumPad.Tom3 }),
+            { EliteDrumPad.HatPedal, new[] { EliteDrumPad.HiHat, EliteDrumPad.Ride, EliteDrumPad.RightCrash } },
+            { EliteDrumPad.HiHat, new[] { EliteDrumPad.Ride, EliteDrumPad.RightCrash, EliteDrumPad.Snare } },
+            { EliteDrumPad.Ride, new[] { EliteDrumPad.RightCrash, EliteDrumPad.HiHat, EliteDrumPad.Tom3 } },
+            { EliteDrumPad.LeftCrash, new[] { EliteDrumPad.RightCrash, EliteDrumPad.Ride, EliteDrumPad.HiHat, EliteDrumPad.Tom1 } },
+            { EliteDrumPad.RightCrash, new[] { EliteDrumPad.LeftCrash, EliteDrumPad.Ride, EliteDrumPad.HiHat, EliteDrumPad.Tom3 } },
+            { EliteDrumPad.Tom1, new[] { EliteDrumPad.Tom2, EliteDrumPad.Tom3, EliteDrumPad.Snare } },
+            { EliteDrumPad.Tom2, new[] { EliteDrumPad.Tom1, EliteDrumPad.Tom3, EliteDrumPad.Snare } },
+            { EliteDrumPad.Tom3, new[] { EliteDrumPad.Tom2, EliteDrumPad.Tom1, EliteDrumPad.Snare } },
+            { EliteDrumPad.Snare, new[] { EliteDrumPad.Tom1, EliteDrumPad.Tom2, EliteDrumPad.Tom3 } },
         };
 
-        private static readonly Dictionary<EliteDrumPad, DrumsHighwayItem> PRO_DRUMS_ITEMS = new()
+        // Pro Drums has one crash, which stands for the right one here. "Combined" is the shared tom and cymbal lane.
+        private static readonly Dictionary<EliteDrumPad, (FourLaneDrumPad Pad, DrumsHighwayItem Item, DrumsHighwayItem? Combined)>
+            PRO_DRUMS_PADS = new()
         {
-            { EliteDrumPad.Snare, DrumsHighwayItem.Red },
-            { EliteDrumPad.HiHat, DrumsHighwayItem.YellowCymbal },
-            { EliteDrumPad.Ride, DrumsHighwayItem.BlueCymbal },
-            { EliteDrumPad.RightCrash, DrumsHighwayItem.GreenCymbal },
-            { EliteDrumPad.Tom1, DrumsHighwayItem.YellowDrum },
-            { EliteDrumPad.Tom2, DrumsHighwayItem.BlueDrum },
-            { EliteDrumPad.Tom3, DrumsHighwayItem.GreenDrum },
+            { EliteDrumPad.Snare, (FourLaneDrumPad.RedDrum, DrumsHighwayItem.Red, null) },
+            { EliteDrumPad.HiHat, (FourLaneDrumPad.YellowCymbal, DrumsHighwayItem.YellowCymbal, DrumsHighwayItem.Yellow) },
+            { EliteDrumPad.Ride, (FourLaneDrumPad.BlueCymbal, DrumsHighwayItem.BlueCymbal, DrumsHighwayItem.Blue) },
+            { EliteDrumPad.RightCrash, (FourLaneDrumPad.GreenCymbal, DrumsHighwayItem.GreenCymbal, DrumsHighwayItem.Green) },
+            { EliteDrumPad.Tom1, (FourLaneDrumPad.YellowDrum, DrumsHighwayItem.YellowDrum, DrumsHighwayItem.Yellow) },
+            { EliteDrumPad.Tom2, (FourLaneDrumPad.BlueDrum, DrumsHighwayItem.BlueDrum, DrumsHighwayItem.Blue) },
+            { EliteDrumPad.Tom3, (FourLaneDrumPad.GreenDrum, DrumsHighwayItem.GreenDrum, DrumsHighwayItem.Green) },
         };
     }
 }

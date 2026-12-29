@@ -67,6 +67,13 @@ namespace YARG.Core.Game
         public int FiveLaneDrumsHighwayOrderingLength;
         public DrumsHighwayItem[] FiveLaneDrumsHighwayOrdering;
 
+        /// <summary>
+        /// The player's physical drum kit, if they have set one up. Only saved with the profile: replays need
+        /// nothing more than the highway ordering that was made from it.
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public DrumKitLayout? DrumKit;
+
         public bool UseCymbalModels;
 
         public OpenLaneDisplayType OpenLaneDisplayType;
@@ -418,6 +425,7 @@ namespace YARG.Core.Game
                 ? null! : (DrumsHighwayItem[]) ProDrumsHighwayOrdering.Clone();
             copy.FiveLaneDrumsHighwayOrdering = FiveLaneDrumsHighwayOrdering == null
                 ? null! : (DrumsHighwayItem[]) FiveLaneDrumsHighwayOrdering.Clone();
+            copy.DrumKit = DrumKit?.Clone();
             if (CustomInstruments != null)
             {
                 copy.CustomInstruments = new Dictionary<string, string>(CustomInstruments, CustomInstruments.Comparer);
@@ -533,6 +541,11 @@ namespace YARG.Core.Game
                     if (IsModifierActive(Modifier.NoDynamics))
                     {
                         drumsTrack.RemoveDynamics();
+                    }
+
+                    if (ProDrumsHighwayOrdering != null)
+                    {
+                        drumsTrack.FoldMissingPads(ProDrumsHighwayOrdering);
                     }
 
                     break;

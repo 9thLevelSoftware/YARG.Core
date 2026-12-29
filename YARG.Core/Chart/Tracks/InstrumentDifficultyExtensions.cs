@@ -1,3 +1,4 @@
+using YARG.Core.Game;
 using System;
 using System.Collections.Generic;
 using YARG.Core.Engine.Guitar;
@@ -820,6 +821,87 @@ namespace YARG.Core.Chart
             // return difficulty;
         }
 
+
+        /// <summary>
+        /// Moves notes whose pad has no lane in a Pro Drums highway ordering onto the closest pad that does.
+        /// Notes that land on the same pad at the same time become one.
+        /// </summary>
+        public static void FoldMissingPads(this InstrumentDifficulty<DrumNote> difficulty, DrumsHighwayItem[] ordering)
+        {
+            if (difficulty.Instrument != Instrument.ProDrums)
+            {
+                return;
+            }
+
+            var pads = new Dictionary<int, int>();
+            for (var pad = FourLaneDrumPad.RedDrum; pad <= FourLaneDrumPad.GreenCymbal; pad++)
+            {
+                var substitute = DrumKitLayout.GetProDrumsSubstitute(pad, ordering);
+                if (substitute != pad)
+                {
+                    pads.Add((int) pad, (int) substitute);
+                }
+            }
+
+            if (pads.Count == 0)
+            {
+                return;
+            }
+
+            var notes = difficulty.Notes;
+            for (int index = 0; index < notes.Count; index++)
+            {
+                var original = notes[index];
+                bool isAffected = false;
+                foreach (var note in original.AllNotes)
+                {
+                    isAffected |= pads.ContainsKey(note.Pad);
+                }
+
+                if (!isAffected)
+                {
+                    continue;
+                }
+
+                DrumNote? folded = null;
+                foreach (var note in original.AllNotes)
+                {
+                    var moved = new DrumNote(note, pads.TryGetValue(note.Pad, out int pad) ? pad : note.Pad);
+                    if (folded is null)
+                    {
+                        folded = moved;
+                        continue;
+                    }
+
+                    // Keep star power activation reachable if the note carrying it is merged away
+                    if (note.IsStarPowerActivator)
+                    {
+                        foreach (var existing in folded.AllNotes)
+                        {
+                            if (existing.Pad == moved.Pad)
+                            {
+                                existing.ActivateFlag(DrumNoteFlags.StarPowerActivator);
+                            }
+                        }
+                    }
+
+                    // Does nothing if the pad is already in the chord
+                    folded.AddChildNote(moved);
+                }
+
+                notes[index] = folded!;
+                folded!.PreviousNote = index > 0 ? notes[index - 1] : null;
+                folded.NextNote = index + 1 < notes.Count ? notes[index + 1] : null;
+                if (folded.PreviousNote is not null)
+                {
+                    folded.PreviousNote.NextNote = folded;
+                }
+                if (folded.NextNote is not null)
+                {
+                    folded.NextNote.PreviousNote = folded;
+                }
+            }
+        }
 
         public static void RemoveDynamics(this InstrumentDifficulty<DrumNote> difficulty)
         {

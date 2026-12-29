@@ -1,4 +1,6 @@
+using Newtonsoft.Json;
 using NUnit.Framework;
+using YARG.Core.Chart;
 using YARG.Core.Game;
 using static YARG.Core.Chart.EliteDrumNote;
 using static YARG.Core.Game.DrumKitPieceType;
@@ -91,7 +93,15 @@ public class DrumKitLayoutTests
         var expected = Enum.GetValues<EliteDrumPad>().Where(i => i != EliteDrumPad.Kick);
         var kit = Kit(pieces);
         Assert.That(Pads(kit).SelectMany(i => i), Is.EquivalentTo(expected));
-        Assert.That(kit.BuildProDrumsOrdering(), Is.Unique.And.Length.EqualTo(7));
+
+        var ordering = kit.BuildProDrumsOrdering();
+        Assert.That(ordering, Is.Unique.And.Not.Empty);
+        for (var pad = FourLaneDrumPad.RedDrum; pad <= FourLaneDrumPad.GreenCymbal; pad++)
+        {
+            var target = DrumKitLayout.GetProDrumsSubstitute(pad, ordering);
+            Assert.That(DrumKitLayout.GetProDrumsSubstitute(target, ordering), Is.EqualTo(target));
+            Assert.That(ordering, Does.Contain(ITEMS[target]), $"{pad} has no lane");
+        }
     }
 
     [Test]
@@ -102,6 +112,91 @@ public class DrumKitLayoutTests
             DrumsHighwayItem.YellowCymbal, DrumsHighwayItem.Red, DrumsHighwayItem.YellowDrum, DrumsHighwayItem.BlueDrum,
             DrumsHighwayItem.GreenDrum, DrumsHighwayItem.BlueCymbal, DrumsHighwayItem.GreenCymbal,
         }));
+    }
+
+    private static readonly Dictionary<FourLaneDrumPad, DrumsHighwayItem> ITEMS = new()
+    {
+        { FourLaneDrumPad.RedDrum, DrumsHighwayItem.Red },
+        { FourLaneDrumPad.YellowDrum, DrumsHighwayItem.YellowDrum },
+        { FourLaneDrumPad.BlueDrum, DrumsHighwayItem.BlueDrum },
+        { FourLaneDrumPad.GreenDrum, DrumsHighwayItem.GreenDrum },
+        { FourLaneDrumPad.YellowCymbal, DrumsHighwayItem.YellowCymbal },
+        { FourLaneDrumPad.BlueCymbal, DrumsHighwayItem.BlueCymbal },
+        { FourLaneDrumPad.GreenCymbal, DrumsHighwayItem.GreenCymbal },
+    };
+
+    /// <summary>Each array is one chord; chords are a beat apart.</summary>
+    private static InstrumentDifficulty<DrumNote> Track(params FourLaneDrumPad[][] chords)
+    {
+        var notes = new List<DrumNote>();
+        foreach (var chord in chords)
+        {
+            uint tick = (uint) notes.Count * 480;
+            DrumNote Make(FourLaneDrumPad pad) => new(pad, DrumNoteType.Ghost, DrumNoteFlags.None, NoteFlags.Solo, tick / 960.0, tick);
+            var note = Make(chord[0]);
+            foreach (var pad in chord.Skip(1))
+            {
+                note.AddChildNote(Make(pad));
+            }
+            if (notes.Count > 0)
+            {
+                note.PreviousNote = notes[^1];
+                notes[^1].NextNote = note;
+            }
+            notes.Add(note);
+        }
+        return new InstrumentDifficulty<DrumNote>(Instrument.ProDrums, Difficulty.Expert, notes, new(), new());
+    }
+
+    private static YargProfile Profile(DrumsHighwayItem[] ordering) =>
+        new() { GameMode = GameMode.EliteDrums, ProDrumsHighwayOrdering = ordering };
+
+    [Test]
+    public void MissingPads_AreFoldedIntoTheirSubstitutes()
+    {
+        var ordering = Kit(HiHat, Snare, RackTom, FloorTom, Ride).BuildProDrumsOrdering();
+        var track = Track(
+            new[] { FourLaneDrumPad.RedDrum },
+            new[] { FourLaneDrumPad.YellowDrum, FourLaneDrumPad.BlueDrum, FourLaneDrumPad.Kick },
+            new[] { FourLaneDrumPad.GreenCymbal });
+        track.Notes[1].ChildNotes[0].ActivateFlag(DrumNoteFlags.StarPowerActivator);
+
+        Profile(ordering).ApplyModifiers(track, new SyncTrack(480));
+
+        var pads = track.Notes.Select(i => new[] { i.Pad }.Concat(i.ChildNotes.Select(c => c.Pad)).Select(p => (FourLaneDrumPad) p));
+        Assert.That(pads, Is.EqualTo(new[]
+        {
+            new[] { FourLaneDrumPad.RedDrum },
+            new[] { FourLaneDrumPad.YellowDrum, FourLaneDrumPad.Kick },
+            new[] { FourLaneDrumPad.BlueCymbal },
+        }));
+        Assert.That(track.Notes[1].IsStarPowerActivator, Is.True);
+        Assert.That(track.Notes[2].IsGhost && track.Notes[2].IsSolo, Is.True);
+        Assert.That(track.Notes[0].NextNote, Is.SameAs(track.Notes[1]));
+        Assert.That(track.Notes[1].NextNote, Is.SameAs(track.Notes[2]));
+        Assert.That(track.Notes[2].PreviousNote, Is.SameAs(track.Notes[1]));
+    }
+
+    [Test]
+    public void DefaultOrdering_LeavesTheChartAlone()
+    {
+        var track = Track(ITEMS.Keys.Select(i => new[] { i }).ToArray());
+        var before = track.Notes.ToArray();
+        Profile(new YargProfile().ProDrumsHighwayOrdering).ApplyModifiers(track, new SyncTrack(480));
+        Assert.That(track.Notes, Is.EqualTo(before));
+    }
+
+    [Test]
+    public void DrumKit_IsSavedWithTheProfile_AndCopiedWithIt()
+    {
+        var profile = new YargProfile { DrumKit = Kit(FullKit) };
+        var loaded = JsonConvert.DeserializeObject<YargProfile>(JsonConvert.SerializeObject(profile))!;
+        Assert.That(Pads(loaded.DrumKit!), Is.EqualTo(Pads(profile.DrumKit)));
+        Assert.That(JsonConvert.SerializeObject(new YargProfile()), Does.Not.Contain("DrumKit"));
+
+        var copy = profile.DrumKit.Clone();
+        copy.Pieces.Clear();
+        Assert.That(profile.DrumKit.Pieces, Is.Not.Empty);
     }
 
     [Test]
