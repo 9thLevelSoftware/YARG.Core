@@ -60,16 +60,23 @@ namespace YARG.Core.Chart
             _padMask = 1 << pad;
         }
 
-        public DrumNote(DrumNote other) : base(other)
+        public DrumNote(DrumNote other) : this(other, other.Pad)
         {
-            Pad = other.Pad;
+        }
+
+        /// <summary>
+        /// Copies a note onto a different pad.
+        /// </summary>
+        public DrumNote(DrumNote other, int pad) : base(other)
+        {
+            Pad = pad;
             Type = other.Type;
             IsDoubleKick = other.IsDoubleKick;
             Stem = other.Stem;
 
             DrumFlags = _drumFlags = other._drumFlags;
 
-            _padMask = 1 << other.Pad;
+            _padMask = 1 << pad;
         }
 
         public override void AddChildNote(DrumNote note)
