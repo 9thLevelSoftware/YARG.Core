@@ -526,6 +526,28 @@ public class MidReaderProcessListsTests
     }
 
     [Test]
+    public void SongChart_PhaseShiftRealDrums_OnlyAddsOpenHiHats([Values] bool realDrumsFirst)
+    {
+        var yellow = MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Expert] + 2;
+        var settings = ParseSettings.Default_Midi;
+        var regular = MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(0, 60, yellow),
+            Note(240, 300, yellow));
+        var real = MakeTrack(MidIOHelper.DRUMS_REAL_TRACK,
+            PhaseShift(0, 0x05, start: true),
+            PhaseShift(60, 0x05, start: false),
+            Note(0, 60, yellow),
+            Note(240, 300, yellow),
+            Note(480, 540, yellow));
+        var midi = realDrumsFirst ? MakeMidi(real, regular) : MakeMidi(regular, real);
+
+        var songChart = SongChart.FromMidi(in settings, midi);
+        var notes = songChart.GetDrumsTrack(Instrument.ProDrums).GetDifficulty(YARG.Core.Difficulty.Expert).Notes;
+
+        Assert.That(notes.Select(note => note.IsOpenHiHat), Is.EqualTo(new[] { true, false }));
+    }
+
+    [Test]
     public void SongChart_EliteDrumsHatStates_CarryOverToProDrums()
     {
         var start = MidIOHelper.ELITE_DRUMS_DIFF_START_LOOKUP[Difficulty.Expert];

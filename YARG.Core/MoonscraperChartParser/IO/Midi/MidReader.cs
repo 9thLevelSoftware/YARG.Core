@@ -203,6 +203,7 @@ namespace MoonscraperChartEditor.Song.IO
             }
 
             bool beatsRead = false;
+            TrackChunk? realDrumsTrack = null;
             for (int i = 1; i < midi.Chunks.Count; i++)
             {
                 var chunk = midi.Chunks[i];
@@ -219,6 +220,11 @@ namespace MoonscraperChartEditor.Song.IO
                 }
 
                 string trackName = GetRecognizedTrackName(track);
+                if (trackName == MidIOHelper.DRUMS_REAL_TRACK)
+                {
+                    realDrumsTrack ??= track;
+                }
+
                 switch (trackName)
                 {
                     case MidIOHelper.BEAT_TRACK:
@@ -284,7 +290,44 @@ namespace MoonscraperChartEditor.Song.IO
                 }
             }
 
+            if (realDrumsTrack is not null)
+            {
+                CopyOpenHiHats(settings, realDrumsTrack, song);
+            }
+
             return song;
+        }
+
+        /// <summary>
+        /// Phase Shift's real drums track is skipped if there is a regular drums track, but it's the one that says
+        /// which hi-hats are open.
+        /// </summary>
+        private static void CopyOpenHiHats(ParseSettings settings, TrackChunk realDrumsTrack, MoonSong song)
+        {
+            const MoonSong.MoonInstrument drums = MoonSong.MoonInstrument.Drums;
+
+            var realDrums = new MoonSong(song.resolution);
+            ReadNotes(ref settings, realDrumsTrack, realDrums, drums);
+
+            foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
+            {
+                var openTicks = new HashSet<uint>();
+                foreach (var note in realDrums.GetChart(drums, difficulty).notes)
+                {
+                    if ((note.flags & MoonNote.Flags.ProDrums_OpenHiHat) != 0)
+                    {
+                        openTicks.Add(note.tick);
+                    }
+                }
+
+                foreach (var note in song.GetChart(drums, difficulty).notes)
+                {
+                    if (note.drumPad == MoonNote.DrumPad.Yellow && openTicks.Contains(note.tick))
+                    {
+                        note.flags |= MoonNote.Flags.ProDrums_OpenHiHat;
+                    }
+                }
+            }
         }
 
         private static void ReadSync(TrackChunk track, MoonSong song)
