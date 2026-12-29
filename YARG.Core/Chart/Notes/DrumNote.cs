@@ -33,6 +33,9 @@ namespace YARG.Core.Chart
 
         public bool IsFlam => (DrumFlags & DrumNoteFlags.Flam) != 0;
 
+        public bool IsOpenHiHat => (DrumFlags & DrumNoteFlags.OpenHiHat) != 0;
+        public bool IsClosedHiHat => (DrumFlags & DrumNoteFlags.ClosedHiHat) != 0;
+
         public override int LaneNote => Pad;
 
         public DrumNote(FourLaneDrumPad pad, DrumNoteType noteType, DrumNoteFlags drumFlags,
@@ -166,6 +169,11 @@ namespace YARG.Core.Chart
         KickLane = 1 << 1,
         KickLaneStart = 1 << 2,
         KickLaneEnd = 1 << 3,
+
+        // Neither is set when the chart doesn't say
+        OpenHiHat = 1 << 4,
+        ClosedHiHat = 1 << 5,
+
         Flam = 1 << 6,
     }
 

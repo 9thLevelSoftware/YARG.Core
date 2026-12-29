@@ -499,6 +499,31 @@ public class MidReaderProcessListsTests
     }
 
     [Test]
+    public void SongChart_EliteDrumsHatStates_CarryOverToProDrums()
+    {
+        var start = MidIOHelper.ELITE_DRUMS_DIFF_START_LOOKUP[Difficulty.Expert];
+        var hiHat = start + 2;
+        var settings = ParseSettings.Default_Midi;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.ELITE_DRUMS_TRACK,
+            Note(0, 60, hiHat),
+            // Closed for as long as the pedal is held
+            Note(240, 300, start - 2),
+            Note(240, 300, hiHat),
+            Note(480, 540, start + 14),
+            Note(480, 540, hiHat),
+            Note(720, 780, start + 7)));
+
+        var songChart = SongChart.FromMidi(in settings, midi);
+        var notes = songChart.GetDrumsTrack(Instrument.ProDrums).GetDifficulty(YARG.Core.Difficulty.Expert).Notes;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(notes.Select(note => note.IsOpenHiHat), Is.EqualTo(new[] { true, false, false, false }));
+            Assert.That(notes.Select(note => note.IsClosedHiHat), Is.EqualTo(new[] { false, true, false, false }));
+        }
+    }
+
+    [Test]
     public void GuitarForcingMarkers_ApplyAfterNotesAreParsed()
     {
         var green = MidIOHelper.GUITAR_DIFF_START_LOOKUP[Difficulty.Expert];

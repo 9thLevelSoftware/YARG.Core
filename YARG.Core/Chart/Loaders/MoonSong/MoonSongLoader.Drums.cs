@@ -481,6 +481,15 @@ namespace YARG.Core.Chart
                 flags |= DrumNoteFlags.Flam;
             }
 
+            if ((moonNote.flags & MoonNote.Flags.ProDrums_OpenHiHat) != 0)
+            {
+                flags |= DrumNoteFlags.OpenHiHat;
+            }
+            else if ((moonNote.flags & MoonNote.Flags.ProDrums_ClosedHiHat) != 0)
+            {
+                flags |= DrumNoteFlags.ClosedHiHat;
+            }
+
             return flags;
         }
 
