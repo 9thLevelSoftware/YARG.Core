@@ -62,6 +62,15 @@ public class DrumNotationTests
     }
 
     [Test]
+    public void SongEnd_AddsEmptyMeasures()
+    {
+        var syncTrack = new SyncTrack(480);
+        syncTrack.TimeSignatures.Add(new TimeSignatureChange(4, 4, 0, 0, 0, 0, 0, 0));
+        var chart = new InstrumentDifficulty<DrumNote>(Instrument.ProDrums, Difficulty.Expert);
+        Assert.That(DrumNotation.Create(chart, syncTrack, 1920 * 3), Has.Count.EqualTo(4));
+    }
+
+    [Test]
     public void CompoundTime_HasDottedBeats()
     {
         var measures = Write("  0 = TS 6 3", (0, SNARE), (720, SNARE), (960, SNARE), (1200, SNARE), (1440, SNARE), (1680, SNARE));
