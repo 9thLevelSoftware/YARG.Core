@@ -192,13 +192,19 @@ namespace YARG.Core.Game
                 floors.Reverse();
             }
 
+            if (racks.Count + floors.Count > 2)
+            {
+                // Enough for every tom to have a pad of its own, whichever kind they are
+                var toms = racks.Concat(floors).ToList();
+                owners[EliteDrumPad.Tom1] = toms[0];
+                owners[EliteDrumPad.Tom2] = toms[1];
+                owners[EliteDrumPad.Tom3] = toms[^1];
+                return;
+            }
+
             if (floors.Count > 0)
             {
                 owners[EliteDrumPad.Tom3] = floors[^1];
-            }
-            else if (racks.Count > 2)
-            {
-                owners[EliteDrumPad.Tom3] = racks[^1];
             }
 
             if (racks.Count > 0)
