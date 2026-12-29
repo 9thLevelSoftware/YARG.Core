@@ -129,6 +129,28 @@ public class DrumPhraseFinderTests
     }
 
     [Test]
+    public void Fill_IsFoundAfterAVariation()
+    {
+        const string VARIATION = "rrsrrrsrkrkrsrrr";
+        var phrase = Find(GROOVE, GROOVE, GROOVE, GROOVE, VARIATION, LONG_FILL, GROOVE).Single(i => i.Type == DrumPhraseType.Fill);
+        Assert.That(Describe(phrase), Is.EqualTo((DrumPhraseType.Fill, 20u, 24u, 1)));
+    }
+
+    [Test]
+    public void ExtraKicks_DontStartAFill()
+    {
+        var phrase = Find(GROOVE, GROOVE, GROOVE, GROOVE, "H.h.S.hkHkhkssyy", GROOVE).Single(i => i.Type == DrumPhraseType.Fill);
+        Assert.That(phrase.Tick, Is.EqualTo(19 * RESOLUTION));
+    }
+
+    [Test]
+    public void TomPatternThatGoesOn_IsNotAFill()
+    {
+        const string TOMS = "g.g.s.g.g.g.s.g.";
+        Assert.That(Find(GROOVE, GROOVE, GROOVE, GROOVE, TOMS, TOMS, GROOVE).All(i => i.Type == DrumPhraseType.Groove));
+    }
+
+    [Test]
     public void CompoundTime_HasLongBeats()
     {
         const string SIX = "H.h.h.S.h.h.";

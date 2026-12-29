@@ -66,9 +66,12 @@ namespace YARG.Core.Chart
 
         private const int MIN_FILL_DRUMS = 3;
         private const int MAX_FILL_MEASURES = 2;
+        // How far back to look for the groove that a fill breaks from
+        private const int MAX_GROOVE_DISTANCE = 16;
 
         // One more pad is as hard as playing this many more notes each second
         private const double PAD_DIFFICULTY = 0.5;
+        private const uint MIN_DIFFICULTY_BEATS = 2;
 
         private readonly struct Hit : IEquatable<Hit>
         {
@@ -133,7 +136,7 @@ namespace YARG.Core.Chart
                 var before = measures[Math.Max(0, fill.Measure - 1)];
                 phrases.Add(new DrumPhrase(DrumPhraseType.Fill, fill.Tick, fill.TickEnd, before.Tick,
                     fill.TickEnd + measures[fill.Measure].BeatLength, fill.Count,
-                    GetDifficulty(chart, syncTrack, fill.Tick, fill.TickEnd)));
+                    GetDifficulty(chart, syncTrack, fill.Tick, fill.TickEnd, measures[fill.Measure].BeatLength * MIN_DIFFICULTY_BEATS)));
             }
 
             return phrases.OrderBy(i => i.Tick).ToList();
@@ -277,8 +280,8 @@ namespace YARG.Core.Chart
             var fills = new List<Fill>();
             for (int i = 1; i < measures.Count; i++)
             {
-                var groove = measures[i - 1].Groove;
-                if (groove is null || measures[i].Length != measures[i - 1].Length || TryGetFill(measures, i, groove) is not { } fill)
+                var groove = GetGrooveBefore(measures, i);
+                if (groove is null || TryGetFill(measures, i, groove) is not { } fill)
                 {
                     continue;
                 }
@@ -292,9 +295,27 @@ namespace YARG.Core.Chart
                 {
                     fills.Add(fill);
                 }
+
+                while (i + 1 < measures.Count && measures[i + 1].TickEnd <= fill.TickEnd)
+                {
+                    i++;
+                }
             }
 
             return fills;
+        }
+
+        private static Groove? GetGrooveBefore(List<Measure> measures, int index)
+        {
+            for (int i = index - 1; i >= Math.Max(0, index - MAX_GROOVE_DISTANCE); i--)
+            {
+                if (measures[i].Groove is { } groove && measures[i].Length == measures[index].Length)
+                {
+                    return groove;
+                }
+            }
+
+            return null;
         }
 
         private static Fill? TryGetFill(List<Measure> measures, int index, Groove groove)
@@ -302,12 +323,24 @@ namespace YARG.Core.Chart
             var measure = measures[index];
             int steps = measure.StepsPerBeat;
 
-            // The fill is everything from where the groove stops to the end of the measure
+            // The fill is everything from where the hands leave the groove to the end of the measure
             int firstBeat = measure.Beats;
-            while (firstBeat > 0 &&
-                GetSimilarity(GetBeat(measure.Hits, steps, firstBeat - 1), GetBeat(groove.Hits, steps, firstBeat - 1)) < SAME_BEAT)
+            while (firstBeat > 0)
             {
+                var beat = GetBeat(measure.Hits, steps, firstBeat - 1);
+                if (!IsOffCymbals(beat) ||
+                    GetSimilarity(GetHands(beat), GetHands(GetBeat(groove.Hits, steps, firstBeat - 1))) >= SAME_BEAT)
+                {
+                    break;
+                }
+
                 firstBeat--;
+            }
+
+            // It starts with a drum
+            while (firstBeat < measure.Beats && !GetBeat(measure.Hits, steps, firstBeat).Any(IsDrum))
+            {
+                firstBeat++;
             }
 
             if (firstBeat == measure.Beats || (firstBeat == 0 && measure.Groove is not null))
@@ -320,8 +353,7 @@ namespace YARG.Core.Chart
                 Measure = index,
                 Tick = measure.Tick + (uint) firstBeat * measure.BeatLength,
                 TickEnd = measure.TickEnd,
-                Hits = measure.Hits.Where(i => i.Step >= firstBeat * steps)
-                    .Select(i => new Hit(i.Step - firstBeat * steps, i.Pad)).ToHashSet(),
+                Hits = GetRest(measure.Hits),
             };
 
             if (!IsFill(fill.Hits))
@@ -329,10 +361,17 @@ namespace YARG.Core.Chart
                 return null;
             }
 
+            // A pattern that goes on from one measure to the next is a new groove
+            if (IsLike(index - 1) || IsLike(index + 1))
+            {
+                return null;
+            }
+
             // Long fills go on for another measure
             for (int next = index + 1; next < index + MAX_FILL_MEASURES && next < measures.Count; next++)
             {
-                if (measures[next].Groove is not null || !IsFill(measures[next].Hits))
+                if (measures[next].Groove is not null || !IsFill(measures[next].Hits) ||
+                    measures[next].Hits.Count(IsCymbal) * 3 > measures[next].Hits.Count(IsDrum))
                 {
                     break;
                 }
@@ -343,15 +382,33 @@ namespace YARG.Core.Chart
             }
 
             return fill;
+
+            bool IsLike(int other) => other >= 0 && other < measures.Count && measures[other].Length == measure.Length &&
+                GetSimilarity(GetHands(fill.Hits), GetHands(GetRest(measures[other].Hits))) >= SAME_BEAT;
+
+            HashSet<Hit> GetRest(HashSet<Hit> hits) =>
+                hits.Where(i => i.Step >= firstBeat * steps).Select(i => new Hit(i.Step - firstBeat * steps, i.Pad)).ToHashSet();
         }
 
         /// <summary>Whether the hands are mostly on the drums, instead of keeping time on a cymbal.</summary>
         private static bool IsFill(HashSet<Hit> hits)
         {
-            int drums = hits.Count(i => i.Pad is not (int) FourLaneDrumPad.Kick and < (int) FourLaneDrumPad.YellowCymbal);
-            int cymbals = hits.Count(i => i.Pad >= (int) FourLaneDrumPad.YellowCymbal);
-            return drums >= MIN_FILL_DRUMS && drums > cymbals;
+            int drums = hits.Count(IsDrum);
+            return drums >= MIN_FILL_DRUMS && drums > hits.Count(IsCymbal);
         }
+
+        /// <summary>Whether a beat has no cymbals, apart from a crash or a single hit between the drums.</summary>
+        private static bool IsOffCymbals(HashSet<Hit> beat)
+        {
+            int cymbals = beat.Count(IsCymbal);
+            return cymbals == 0 ||
+                (cymbals == 1 && (beat.Count(IsDrum) >= 2 || beat.Any(i => i.Pad == (int) FourLaneDrumPad.GreenCymbal)));
+        }
+
+        private static bool IsCymbal(Hit hit) => hit.Pad >= (int) FourLaneDrumPad.YellowCymbal;
+        private static bool IsDrum(Hit hit) => hit.Pad != (int) FourLaneDrumPad.Kick && !IsCymbal(hit);
+
+        private static HashSet<Hit> GetHands(HashSet<Hit> hits) => hits.Where(i => i.Pad != (int) FourLaneDrumPad.Kick).ToHashSet();
 
         private static HashSet<Hit> GetBeat(HashSet<Hit> hits, int steps, int beat)
         {
@@ -363,7 +420,7 @@ namespace YARG.Core.Chart
             return a.Count + b.Count > 0 ? 2.0 * a.Count(b.Contains) / (a.Count + b.Count) : 1;
         }
 
-        private static double GetDifficulty(InstrumentDifficulty<DrumNote> chart, SyncTrack syncTrack, uint tick, uint tickEnd)
+        private static double GetDifficulty(InstrumentDifficulty<DrumNote> chart, SyncTrack syncTrack, uint tick, uint tickEnd, uint minLength = 0)
         {
             var notes = chart.Notes.Where(i => i.Tick >= tick && i.Tick < tickEnd).ToList();
             if (notes.Count == 0)
@@ -371,7 +428,8 @@ namespace YARG.Core.Chart
                 return 0;
             }
 
-            double seconds = syncTrack.TickToTime(tickEnd) - syncTrack.TickToTime(tick);
+            // A very short burst isn't as hard as keeping that speed up
+            double seconds = syncTrack.TickToTime(Math.Max(tickEnd, tick + minLength)) - syncTrack.TickToTime(tick);
             int pads = notes.SelectMany(i => i.ChildNotes.Append(i)).Select(i => i.Pad).Distinct().Count();
             return notes.Count / Math.Max(0.1, seconds) + pads * PAD_DIFFICULTY;
         }
