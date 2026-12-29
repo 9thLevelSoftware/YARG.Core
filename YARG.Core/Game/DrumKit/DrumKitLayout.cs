@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json;
 using YARG.Core.Chart;
 using static YARG.Core.Chart.EliteDrumNote;
 
@@ -28,10 +29,22 @@ namespace YARG.Core.Game
         /// </summary>
         public float X;
 
+        /// <summary>
+        /// Height at which the piece is drawn in the kit builder, from bottom (0) to top (1), or null for the usual
+        /// place for its type. Has no effect on the lanes.
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public float? Y;
+
         public DrumKitPiece(DrumKitPieceType type, float x)
         {
             Type = type;
             X = x;
+        }
+
+        public DrumKitPiece Clone()
+        {
+            return new DrumKitPiece(Type, X) { Y = Y };
         }
     }
 
@@ -60,7 +73,7 @@ namespace YARG.Core.Game
 
         public DrumKitLayout Clone()
         {
-            return new DrumKitLayout { Pieces = Pieces.Select(i => new DrumKitPiece(i.Type, i.X)).ToList() };
+            return new DrumKitLayout { Pieces = Pieces.Select(i => i.Clone()).ToList() };
         }
 
         /// <summary>

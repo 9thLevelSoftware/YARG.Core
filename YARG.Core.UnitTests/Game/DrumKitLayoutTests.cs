@@ -200,6 +200,18 @@ public class DrumKitLayoutTests
     }
 
     [Test]
+    public void DrawnHeight_IsKeptAndDoesNotAffectLanes()
+    {
+        var kit = Kit(HiHat, Snare, Ride);
+        var ordering = kit.BuildProDrumsOrdering();
+        kit.Pieces[1].Y = 0.75f;
+
+        var loaded = JsonConvert.DeserializeObject<DrumKitLayout>(JsonConvert.SerializeObject(kit.Clone()))!;
+        Assert.That(loaded.Pieces.Select(i => i.Y), Is.EqualTo(new float?[] { null, 0.75f, null }));
+        Assert.That(loaded.BuildProDrumsOrdering(), Is.EqualTo(ordering));
+    }
+
+    [Test]
     public void KitWithOnlyAKick_IsRejected()
     {
         Assert.Throws<InvalidOperationException>(() => Kit(Kick).BuildLanes());
