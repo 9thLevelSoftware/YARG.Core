@@ -59,6 +59,7 @@ namespace YARG.Core.Chart
         private const double SAME_GROOVE = 0.75;
         private const double SAME_FILL = 0.85;
         private const double SAME_BEAT = 0.6;
+        private const double SAME_GROOVE_BEAT = 0.7;
 
         private const int MIN_GROOVE_MEASURES = 4;
         private const int MIN_GROOVE_NOTES = 4;
@@ -66,8 +67,6 @@ namespace YARG.Core.Chart
 
         private const int MIN_FILL_DRUMS = 3;
         private const int MAX_FILL_MEASURES = 2;
-        // How far back to look for the groove that a fill breaks from
-        private const int MAX_GROOVE_DISTANCE = 16;
 
         // One more pad is as hard as playing this many more notes each second
         private const double PAD_DIFFICULTY = 0.5;
@@ -280,8 +279,7 @@ namespace YARG.Core.Chart
             var fills = new List<Fill>();
             for (int i = 1; i < measures.Count; i++)
             {
-                var groove = GetGrooveBefore(measures, i);
-                if (groove is null || TryGetFill(measures, i, groove) is not { } fill)
+                if (TryGetFill(measures, i, GetHitsBefore(measures, i)) is not { } fill)
                 {
                     continue;
                 }
@@ -305,20 +303,24 @@ namespace YARG.Core.Chart
             return fills;
         }
 
-        private static Groove? GetGrooveBefore(List<Measure> measures, int index)
+        /// <summary>
+        /// Gets what a fill breaks from: the last groove, or the measure before if there hasn't been one.
+        /// </summary>
+        private static HashSet<Hit> GetHitsBefore(List<Measure> measures, int index)
         {
-            for (int i = index - 1; i >= Math.Max(0, index - MAX_GROOVE_DISTANCE); i--)
+            for (int i = index - 1; i >= 0; i--)
             {
                 if (measures[i].Groove is { } groove && measures[i].Length == measures[index].Length)
                 {
-                    return groove;
+                    return groove.Hits;
                 }
             }
 
-            return null;
+            var before = measures[index - 1];
+            return before.Length == measures[index].Length ? before.Hits : new HashSet<Hit>();
         }
 
-        private static Fill? TryGetFill(List<Measure> measures, int index, Groove groove)
+        private static Fill? TryGetFill(List<Measure> measures, int index, HashSet<Hit> hitsBefore)
         {
             var measure = measures[index];
             int steps = measure.StepsPerBeat;
@@ -329,7 +331,7 @@ namespace YARG.Core.Chart
             {
                 var beat = GetBeat(measure.Hits, steps, firstBeat - 1);
                 if (!IsOffCymbals(beat) ||
-                    GetSimilarity(GetHands(beat), GetHands(GetBeat(groove.Hits, steps, firstBeat - 1))) >= SAME_BEAT)
+                    GetSimilarity(GetHands(beat), GetHands(GetBeat(hitsBefore, steps, firstBeat - 1))) >= SAME_GROOVE_BEAT)
                 {
                     break;
                 }

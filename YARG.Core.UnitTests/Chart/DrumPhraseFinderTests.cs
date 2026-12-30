@@ -137,6 +137,13 @@ public class DrumPhraseFinderTests
     }
 
     [Test]
+    public void Fill_IsFoundWithoutAGroove()
+    {
+        var phrase = Find(GROOVE, GROOVE2, LONG_FILL, CRASH).Single();
+        Assert.That(Describe(phrase), Is.EqualTo((DrumPhraseType.Fill, 8u, 12u, 1)));
+    }
+
+    [Test]
     public void ExtraKicks_DontStartAFill()
     {
         var phrase = Find(GROOVE, GROOVE, GROOVE, GROOVE, "H.h.S.hkHkhkssyy", GROOVE).Single(i => i.Type == DrumPhraseType.Fill);
