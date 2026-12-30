@@ -199,9 +199,11 @@ namespace YARG.Core.Chart
 
         private const float GRACE_WIDTH = 1.35f;
         private const float GRACE_HEAD_WIDTH = 0.8f;
-        private const float LETTER_HEIGHT = 1.6f;
+        private const float LETTER_HEIGHT = 2f;
         // Room for a mark under each letter
         private const float MARK_HEIGHT = 1f;
+        // Makes clear which line of music a mark belongs to
+        private const float MARK_DISTANCE = 1.5f;
 
         public IReadOnlyList<DrumNotationSystem> Systems { get; }
 
@@ -260,8 +262,10 @@ namespace YARG.Core.Chart
                 }
 
                 LetterY = lowest - LETTER_HEIGHT / 2;
-                MarkY = LetterY - (LETTER_HEIGHT + MARK_HEIGHT) / 2;
-                Bottom = Math.Min(Bottom, MarkY - MARK_HEIGHT / 2);
+                MarkY = systems.Any(i => i.Letters.Count > 0)
+                    ? LetterY - (LETTER_HEIGHT + MARK_HEIGHT) / 2
+                    : lowest - MARK_HEIGHT / 2;
+                Bottom = Math.Min(Bottom, MarkY - MARK_HEIGHT / 2 - MARK_DISTANCE);
             }
         }
 

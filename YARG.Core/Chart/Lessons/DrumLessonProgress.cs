@@ -25,6 +25,12 @@ namespace YARG.Core.Chart
         /// <summary>The highest tempo the exercise was passed at, or 0.</summary>
         public int BestTempo { get; set; }
         public int Attempts { get; set; }
+
+        /// <summary>When the exercise was last passed at its goal tempo or faster, in UTC.</summary>
+        public DateTime? LastReview { get; set; }
+        /// <summary>How many times it was reviewed in time. The more, the longer until the next review.</summary>
+        public int Reviews { get; set; }
+
         /// <summary>How many attempts in a row weren't good enough.</summary>
         [JsonIgnore]
         public int Failures { get; set; }
@@ -43,6 +49,10 @@ namespace YARG.Core.Chart
         public const int MAX_TEMPO = 240;
 
         private const int FAILURES_TO_SLOW_DOWN = 2;
+
+        // The days until the first review, which double with every review up to a limit
+        private const int FIRST_REVIEW_DAYS = 2;
+        private const int MAX_REVIEW_DAYS = 64;
 
         [JsonProperty(Required = Required.Always)]
         public int Version { get; private set; } = VERSION;
@@ -67,11 +77,31 @@ namespace YARG.Core.Chart
         }
 
         /// <summary>
-        /// The exercise to go on with: the first that isn't learned yet.
+        /// Whether an exercise was learned long enough ago that it should be played again to keep it.
         /// </summary>
-        public DrumExercise GetNext()
+        public bool IsReviewDue(DrumExercise exercise, DateTime now)
         {
-            return DrumLessonPlan.Exercises.FirstOrDefault(i => !IsLearned(i)) ?? DrumLessonPlan.Exercises[0];
+            return IsLearned(exercise) && Exercises[exercise.Id] is { LastReview: { } last } progress &&
+                (now - last).TotalDays >= GetReviewDays(progress);
+        }
+
+        private static int GetReviewDays(DrumExerciseProgress progress)
+        {
+            int days = FIRST_REVIEW_DAYS;
+            for (int i = 0; i < progress.Reviews && days < MAX_REVIEW_DAYS; i++)
+            {
+                days *= 2;
+            }
+
+            return days;
+        }
+
+        /// <summary>
+        /// The exercise to go on with: one that is due for a review, or else the first that isn't learned yet.
+        /// </summary>
+        public DrumExercise GetNext(DateTime now)
+        {
+            return DrumLessonPlan.Exercises.FirstOrDefault(i => IsReviewDue(i, now)) ?? DrumLessonPlan.Exercises.FirstOrDefault(i => !IsLearned(i)) ?? DrumLessonPlan.Exercises[0];
         }
 
         public void ChangeTempo(DrumExercise exercise, int steps)
@@ -84,13 +114,23 @@ namespace YARG.Core.Chart
         /// <summary>
         /// Saves the result of an attempt at the current tempo, and chooses the next tempo.
         /// </summary>
-        public DrumLessonStep AddAttempt(DrumExercise exercise, bool isPassed)
+        public DrumLessonStep AddAttempt(DrumExercise exercise, bool isPassed, DateTime now)
         {
             var progress = Get(exercise);
             progress.Attempts++;
             if (isPassed)
             {
                 bool wasLearned = IsLearned(exercise);
+                if (progress.Tempo >= exercise.GoalTempo)
+                {
+                    if (IsReviewDue(exercise, now))
+                    {
+                        progress.Reviews++;
+                    }
+
+                    progress.LastReview = now;
+                }
+
                 progress.BestTempo = Math.Max(progress.BestTempo, progress.Tempo);
                 int previous = progress.Tempo;
                 ChangeTempo(exercise, 1);
@@ -119,7 +159,7 @@ namespace YARG.Core.Chart
         {
             var progress = JsonConvert.DeserializeObject<DrumLessonProgress>(json);
             if (progress is null || progress.Version != VERSION ||
-                progress.Exercises.Values.Any(i => i is null || i.Tempo < MIN_TEMPO || i.Tempo > MAX_TEMPO))
+                progress.Exercises.Values.Any(i => i is null || i.Reviews < 0 || i.Tempo < MIN_TEMPO || i.Tempo > MAX_TEMPO))
             {
                 throw new JsonSerializationException("The lesson progress is damaged or from a newer version.");
             }

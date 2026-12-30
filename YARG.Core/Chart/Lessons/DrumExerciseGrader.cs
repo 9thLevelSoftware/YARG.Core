@@ -35,6 +35,8 @@ namespace YARG.Core.Chart
         WeakLeft,
         AlwaysEarly,
         AlwaysLate,
+        /// <summary>Even enough to pass, but many hits were visibly off.</summary>
+        Loose,
         None,
     }
 
@@ -72,6 +74,12 @@ namespace YARG.Core.Chart
         /// </summary>
         public double? Dynamics { get; internal set; }
 
+        /// <summary>
+        /// The drum that most needs work: the one with the most missed notes, or the least even one if none were
+        /// missed. Null if the exercise is all on one drum, or if none stands out.
+        /// </summary>
+        public FourLaneDrumPad? WeakestPad { get; internal set; }
+
         public DrumLessonAdvice Advice { get; internal set; }
         public bool IsPassed => Advice >= DrumLessonAdvice.MissedGraces;
     }
@@ -93,10 +101,12 @@ namespace YARG.Core.Chart
         // How uneven playing may be, as a part of the shortest time between two notes
         private const double SPREAD_PART = 0.15;
         private const double MIN_SPREAD_LIMIT = 0.018;
-        private const double MAX_SPREAD_LIMIT = 0.04;
+        private const double MAX_SPREAD_LIMIT = 0.03;
+
+        // How many of the hits may be shown as early or late before it is worth mentioning
+        private const double MAX_OFF_PART = 0.2;
 
         private const double DRIFT_LIMIT = 0.06;
-        private const double AVERAGE_LIMIT = 0.04;
         private const double CONTRAST = 0.1;
         private const double HAND_CONTRAST = 0.15;
 
@@ -215,6 +225,7 @@ namespace YARG.Core.Chart
                 result.Dynamics = GetDynamics(hits);
             }
 
+            result.WeakestPad = GetWeakestPad(hits);
             result.Advice = GetAdvice(result, hits);
             return result;
         }
@@ -272,12 +283,42 @@ namespace YARG.Core.Chart
                 }
             }
 
-            return result.AverageOffset > AVERAGE_LIMIT ? DrumLessonAdvice.AlwaysLate
-                : result.AverageOffset < -AVERAGE_LIMIT ? DrumLessonAdvice.AlwaysEarly
+            // The advice has to agree with how the hits were shown
+            return result.AverageOffset > ON_TIME ? DrumLessonAdvice.AlwaysLate
+                : result.AverageOffset < -ON_TIME ? DrumLessonAdvice.AlwaysEarly
+                : hits.Count(i => Math.Abs(i.Offset) > ON_TIME) > hits.Count * MAX_OFF_PART ? DrumLessonAdvice.Loose
                 : DrumLessonAdvice.None;
 
             static double GetPlainVelocity(List<Note> notes) =>
                 notes.Where(i => i.Stroke.Type == DrumNoteType.Neutral).Select(i => (double) i.Velocity).DefaultIfEmpty(0).Average();
+        }
+
+        private FourLaneDrumPad? GetWeakestPad(List<Note> hits)
+        {
+            // How much worse than the others a drum has to be, so that it isn't just chance
+            const double MISSED_PART = 0.1;
+            const double SPREAD_FACTOR = 1.5;
+
+            var pads = _notes.GroupBy(i => i.Stroke.Pad).ToList();
+            if (pads.Count < 2 || hits.Count == 0)
+            {
+                return null;
+            }
+
+            var worst = pads.OrderByDescending(GetMissed).First();
+            if (GetMissed(worst) >= MISSED_PART)
+            {
+                return pads.All(i => i == worst || GetMissed(i) < GetMissed(worst)) ? worst.Key : null;
+            }
+
+            double average = hits.Average(i => i.Offset);
+            var spreads = pads.Select(i => (Pad: i.Key, Error: GetError(i))).OrderByDescending(i => i.Error).ToList();
+            return spreads[0].Error > ON_TIME / 2 && spreads[0].Error > spreads[1].Error * SPREAD_FACTOR ? spreads[0].Pad : null;
+
+            static double GetMissed(IEnumerable<Note> notes) => notes.Average(i => i.HitTime is null ? 1.0 : 0.0);
+
+            double GetError(IEnumerable<Note> notes) => Math.Sqrt(notes.Where(i => i.HitTime is not null)
+                .Select(i => Math.Pow(i.Offset - average, 2)).DefaultIfEmpty(0).Average());
         }
 
         private double? GetDynamics(List<Note> hits)

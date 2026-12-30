@@ -11,6 +11,8 @@ public class DrumLessonTests
 {
     private static IEnumerable<DrumExercise> Exercises => DrumLessonPlan.Exercises;
 
+    private static readonly DateTime Now = new(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+
     private static DrumExercise Find(string id) => Exercises.Single(i => i.Id == id);
 
     [Test]
@@ -159,6 +161,7 @@ public class DrumLessonTests
     }
 
     [TestCase(nameof(DrumLessonAdvice.AlwaysLate), true)]
+    [TestCase(nameof(DrumLessonAdvice.Loose), true)]
     [TestCase(nameof(DrumLessonAdvice.Uneven), false)]
     [TestCase(nameof(DrumLessonAdvice.Rushing), false)]
     [TestCase(nameof(DrumLessonAdvice.HandsApart), false)]
@@ -180,7 +183,8 @@ public class DrumLessonTests
             bool isLeft = stroke.Hand == DrumHand.Left;
             double offset = advice switch
             {
-                nameof(DrumLessonAdvice.AlwaysLate) => 0.06,
+                nameof(DrumLessonAdvice.AlwaysLate) => 0.03,
+                nameof(DrumLessonAdvice.Loose)      => i % 3 == 0 ? 0.028 : -0.01,
                 nameof(DrumLessonAdvice.Uneven)     => random.NextDouble() * 0.16 - 0.08,
                 nameof(DrumLessonAdvice.Rushing)    => 0.06 - time / length * 0.14,
                 nameof(DrumLessonAdvice.HandsApart) => isLeft ? 0.03 : -0.03,
@@ -264,25 +268,76 @@ public class DrumLessonTests
     {
         var progress = new DrumLessonProgress();
         var exercise = Find("SteadyEighths");
-        Assert.That(progress.GetNext(), Is.EqualTo(exercise));
+        Assert.That(progress.GetNext(Now), Is.EqualTo(exercise));
         Assert.That(progress.Get(exercise).Tempo, Is.EqualTo(60));
 
-        Assert.That(progress.AddAttempt(exercise, true), Is.EqualTo(DrumLessonStep.Faster));
-        Assert.That(progress.AddAttempt(exercise, false), Is.EqualTo(DrumLessonStep.Same));
-        Assert.That(progress.AddAttempt(exercise, false), Is.EqualTo(DrumLessonStep.Slower));
+        Assert.That(progress.AddAttempt(exercise, true, Now), Is.EqualTo(DrumLessonStep.Faster));
+        Assert.That(progress.AddAttempt(exercise, false, Now), Is.EqualTo(DrumLessonStep.Same));
+        Assert.That(progress.AddAttempt(exercise, false, Now), Is.EqualTo(DrumLessonStep.Slower));
         Assert.That(progress.Get(exercise).Tempo, Is.EqualTo(60));
         Assert.That(progress.Get(exercise).BestTempo, Is.EqualTo(60));
 
         progress.ChangeTempo(exercise, 8);
         Assert.That(progress.IsLearned(exercise), Is.False);
-        Assert.That(progress.AddAttempt(exercise, true), Is.EqualTo(DrumLessonStep.Learned));
-        Assert.That(progress.AddAttempt(exercise, true), Is.EqualTo(DrumLessonStep.Faster));
-        Assert.That(progress.GetNext(), Is.EqualTo(DrumLessonPlan.Exercises[1]));
+        Assert.That(progress.AddAttempt(exercise, true, Now), Is.EqualTo(DrumLessonStep.Learned));
+        Assert.That(progress.AddAttempt(exercise, true, Now), Is.EqualTo(DrumLessonStep.Faster));
+        Assert.That(progress.GetNext(Now), Is.EqualTo(DrumLessonPlan.Exercises[1]));
 
         var loaded = DrumLessonProgress.FromJson(progress.ToJson());
         Assert.That(loaded.Get(exercise).BestTempo, Is.EqualTo(105));
         Assert.That(loaded.Get(exercise).Tempo, Is.EqualTo(110));
         Assert.That(loaded.Get(exercise).Attempts, Is.EqualTo(5));
+    }
+
+    [Test]
+    public void Progress_ReviewsAreFurtherAndFurtherApart()
+    {
+        var progress = new DrumLessonProgress();
+        var exercise = Find("SteadyEighths");
+        progress.ChangeTempo(exercise, 8);
+        progress.AddAttempt(exercise, true, Now);
+        Assert.That(progress.IsReviewDue(exercise, Now.AddDays(1.9)), Is.False);
+        Assert.That(progress.GetNext(Now.AddDays(1.9)), Is.EqualTo(DrumLessonPlan.Exercises[1]));
+        Assert.That(progress.GetNext(Now.AddDays(2)), Is.EqualTo(exercise));
+
+        // Too slow to count, and too soon to count
+        var later = Now.AddDays(2);
+        progress.ChangeTempo(exercise, -5);
+        progress.AddAttempt(exercise, true, later);
+        Assert.That(progress.IsReviewDue(exercise, later));
+        progress.ChangeTempo(exercise, 5);
+        progress.AddAttempt(exercise, true, later);
+        progress.AddAttempt(exercise, true, later.AddHours(1));
+
+        var loaded = DrumLessonProgress.FromJson(progress.ToJson());
+        Assert.That(loaded.Get(exercise).Reviews, Is.EqualTo(1));
+        Assert.That(loaded.IsReviewDue(exercise, later.AddDays(3.9)), Is.False);
+        Assert.That(loaded.IsReviewDue(exercise, later.AddDays(4.1)));
+    }
+
+    [Test]
+    public void Grader_FindsWeakestPad()
+    {
+        Assert.That(Play(Find("RockBeat"), 60).WeakestPad, Is.Null);
+        Assert.That(Play(Find("Flam"), 60).WeakestPad, Is.Null);
+
+        var exercise = Find("RockBeat");
+        var missed = new DrumExerciseGrader(exercise, 60);
+        var uneven = new DrumExerciseGrader(exercise, 60);
+        int kicks = 0;
+        foreach (var stroke in exercise.Strokes)
+        {
+            double time = exercise.GetTime(stroke.Tick, 60);
+            bool isOff = stroke.Pad == FourLaneDrumPad.Kick && kicks++ % 2 == 0;
+            uneven.AddHit(isOff ? time + 0.05 : time, stroke.Pad, 0.5f, out _);
+            if (!isOff)
+            {
+                missed.AddHit(time, stroke.Pad, 0.5f, out _);
+            }
+        }
+
+        Assert.That(missed.GetResult().WeakestPad, Is.EqualTo(FourLaneDrumPad.Kick));
+        Assert.That(uneven.GetResult().WeakestPad, Is.EqualTo(FourLaneDrumPad.Kick));
     }
 
     [TestCase("{}")]
