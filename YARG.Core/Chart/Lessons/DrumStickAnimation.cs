@@ -138,7 +138,8 @@ namespace YARG.Core.Chart
             var strokes = exercise.Strokes.Where(i => i.Pad != FourLaneDrumPad.Kick);
             foreach (var measure in strokes.GroupBy(i => i.Tick / exercise.MeasureTicks))
             {
-                // In a groove, the right hand stays on the cymbals. In a fill, the hands take turns.
+                // In a groove, the right hand stays on the cymbals. In a fill, the hands take turns, and
+                // the right one starts every beat.
                 bool isGroove = measure.Any(i => IsCymbal(i.Pad));
                 foreach (var stroke in measure)
                 {
@@ -153,6 +154,11 @@ namespace YARG.Core.Chart
                     }
                     else
                     {
+                        if (stroke.Tick % exercise.BeatTicks == 0)
+                        {
+                            other = DrumHand.Right;
+                        }
+
                         yield return (stroke, other);
                         other = other == DrumHand.Right ? DrumHand.Left : DrumHand.Right;
                     }

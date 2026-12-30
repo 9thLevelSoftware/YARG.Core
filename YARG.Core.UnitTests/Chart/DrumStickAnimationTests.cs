@@ -85,6 +85,7 @@ public class DrumStickAnimationTests
         // Three measures of a groove, and then a fill
         string fill = GetHands("SixteenthNoteFill", 46);
         Assert.That(fill.Substring(30), Is.EqualTo("RLRLRLRLRLRLRLRL"));
+        Assert.That(GetHands("QuarterNoteFill", 34).Substring(30), Is.EqualTo("RRRR"));
 
         // No hand has two notes at once
         foreach (var exercise in Exercises)
