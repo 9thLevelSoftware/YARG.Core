@@ -58,7 +58,8 @@ public class DrumNotationLayoutTests
     [Test]
     public void Lines_FollowEachOtherAndStayInBounds([Range(0, 9)] int seed)
     {
-        var systems = CreateLayout(CreateChart(seed)).Systems;
+        var layout = CreateLayout(CreateChart(seed));
+        var systems = layout.Systems;
         Assert.That(systems.Count, Is.GreaterThan(1));
         Assert.That(systems[0].Tick, Is.Zero);
         for (int i = 0; i < systems.Count; i++)
@@ -72,7 +73,7 @@ public class DrumNotationLayoutTests
             Assert.That(system.Bars.Max(b => b.Right), Is.LessThanOrEqualTo(WIDTH + 0.01f));
             Assert.That(system.Bars.All(b => b.Left < b.Right && b.Bottom < b.Top));
             Assert.That(system.Bars.Concat(system.Glyphs.Select(g => new DrumNotationBar(g.X, g.Y, g.X, g.Y)))
-                .All(b => b.Bottom >= DrumNotationSystem.BOTTOM && b.Top <= DrumNotationSystem.TOP));
+                .All(b => b.Bottom >= layout.Bottom && b.Top <= layout.Top));
         }
     }
 
@@ -99,6 +100,30 @@ public class DrumNotationLayoutTests
     {
         var systems = CreateLayout(CreateChart(1), 20f).Systems;
         Assert.That(systems.All(i => i.TickEnd - i.Tick == 1920));
+    }
+
+    [Test]
+    public void SignsAboveAndBelowTheStaff_GetEnoughRoom()
+    {
+        const char TRIPLET = '\uE883';
+
+        var notes = new List<DrumNote>();
+        for (uint tick = 0; tick < 480; tick += 160)
+        {
+            var crash = new DrumNote(FourLaneDrumPad.GreenCymbal, DrumNoteType.Accent, DrumNoteFlags.None, NoteFlags.None, tick / 960.0, tick);
+            crash.AddChildNote(new DrumNote(FourLaneDrumPad.YellowCymbal, DrumNoteType.Accent, DrumNoteFlags.OpenHiHat, NoteFlags.None, tick / 960.0, tick));
+            crash.AddChildNote(new DrumNote(FourLaneDrumPad.Kick, DrumNoteType.Accent, DrumNoteFlags.None, NoteFlags.None, tick / 960.0, tick));
+            notes.Add(crash);
+        }
+
+        var plain = CreateLayout(new InstrumentDifficulty<DrumNote>(Instrument.ProDrums, Difficulty.Expert));
+        var layout = CreateLayout(new InstrumentDifficulty<DrumNote>(Instrument.ProDrums, Difficulty.Expert, notes, new(), new()));
+        var triplets = layout.Systems[0].Glyphs.Where(i => i.Character == TRIPLET).ToList();
+
+        Assert.That(triplets.Count, Is.EqualTo(2));
+        Assert.That(triplets.Max(i => i.Y) + 1.5f, Is.LessThan(layout.Top));
+        Assert.That(triplets.Min(i => i.Y), Is.GreaterThan(layout.Bottom));
+        Assert.That(layout.Height, Is.GreaterThan(plain.Height));
     }
 
     [Test]
