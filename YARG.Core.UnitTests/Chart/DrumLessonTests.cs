@@ -309,6 +309,11 @@ public class DrumLessonTests
         progress.AddAttempt(exercise, true, later);
         progress.AddAttempt(exercise, true, later.AddHours(1));
 
+        // Learned before there were reviews
+        progress.Get(exercise).LastReview = null;
+        Assert.That(progress.IsReviewDue(exercise, later));
+        progress.Get(exercise).LastReview = later.AddHours(1);
+
         var loaded = DrumLessonProgress.FromJson(progress.ToJson());
         Assert.That(loaded.Get(exercise).Reviews, Is.EqualTo(1));
         Assert.That(loaded.IsReviewDue(exercise, later.AddDays(3.9)), Is.False);
@@ -338,6 +343,24 @@ public class DrumLessonTests
 
         Assert.That(missed.GetResult().WeakestPad, Is.EqualTo(FourLaneDrumPad.Kick));
         Assert.That(uneven.GetResult().WeakestPad, Is.EqualTo(FourLaneDrumPad.Kick));
+    }
+
+    [Test]
+    public void Grader_AdviceNamesWeakestPad()
+    {
+        var exercise = Find("HalfTimeShuffle");
+        var grader = new DrumExerciseGrader(exercise, 60);
+        foreach (var stroke in exercise.Strokes)
+        {
+            float velocity = stroke.Type == DrumNoteType.Ghost ? 0.2f : 0.8f;
+            double offset = stroke.Pad == FourLaneDrumPad.Kick ? 0.045 : 0;
+            grader.AddHit(exercise.GetTime(stroke.Tick, 60) + offset, stroke.Pad, velocity, out _);
+        }
+
+        var result = grader.GetResult();
+        Assert.That(result.IsPassed);
+        Assert.That(result.WeakestPad, Is.EqualTo(FourLaneDrumPad.Kick));
+        Assert.That(result.Advice, Is.EqualTo(DrumLessonAdvice.WeakPad));
     }
 
     [TestCase("{}")]
