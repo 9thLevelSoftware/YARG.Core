@@ -62,6 +62,24 @@ namespace YARG.Core.Chart
     }
 
     /// <summary>
+    /// A letter below a note that tells which hand plays it.
+    /// </summary>
+    public readonly struct DrumNotationLetter
+    {
+        public readonly DrumHand Hand;
+        public readonly bool IsGrace;
+        /// <summary>The middle of the letter.</summary>
+        public readonly float X;
+
+        public DrumNotationLetter(DrumHand hand, bool isGrace, float x)
+        {
+            Hand = hand;
+            IsGrace = isGrace;
+            X = x;
+        }
+    }
+
+    /// <summary>
     /// One line of sheet music. Positions are in staff spaces, the distance between two staff lines, from the left end
     /// of the bottom staff line.
     /// </summary>
@@ -70,6 +88,7 @@ namespace YARG.Core.Chart
         internal readonly List<DrumNotationGlyph> GlyphList = new();
         internal readonly List<DrumNotationBar> BarList = new();
         internal readonly List<DrumNotationHead> HeadList = new();
+        internal readonly List<DrumNotationLetter> LetterList = new();
         internal readonly List<(uint Tick, float X)> Columns = new();
 
         public uint Tick { get; }
@@ -80,6 +99,9 @@ namespace YARG.Core.Chart
         public IReadOnlyList<DrumNotationGlyph> Glyphs => GlyphList;
         public IReadOnlyList<DrumNotationBar> Bars => BarList;
         public IReadOnlyList<DrumNotationHead> Heads => HeadList;
+
+        /// <summary>The sticking, if it was given. All letters are at <see cref="DrumNotationLayout.LetterY"/>.</summary>
+        public IReadOnlyList<DrumNotationLetter> Letters => LetterList;
 
         internal DrumNotationSystem(uint tick, uint tickEnd, int measureNumber)
         {
@@ -149,6 +171,8 @@ namespace YARG.Core.Chart
         private const char OPEN = '\uE614';
         private const char CLOSED = '\uE633';
         private const char TRIPLET = '\uE883';
+        private const char GRACE_NOTE = '\uE562';
+        private const char BUZZ = '\uE22A';
 
         private const float HEAD_WIDTH = 1.18f;
         private const float LINE_THICKNESS = 0.13f;
@@ -170,7 +194,14 @@ namespace YARG.Core.Chart
 
         private const float MIN_TOP = 10.5f;
         private const float MIN_BOTTOM = -4.5f;
+        private const float MIN_TOP_WITH_STICKING = 7.5f;
         private const float EDGE_SPACE = 0.3f;
+
+        private const float GRACE_WIDTH = 1.35f;
+        private const float GRACE_HEAD_WIDTH = 0.8f;
+        private const float LETTER_HEIGHT = 1.6f;
+        // Room for a mark under each letter
+        private const float MARK_HEIGHT = 1f;
 
         public IReadOnlyList<DrumNotationSystem> Systems { get; }
 
@@ -181,11 +212,17 @@ namespace YARG.Core.Chart
         /// <summary>The distance from one line of music to the next.</summary>
         public float Height => Top - Bottom;
 
-        private DrumNotationLayout(List<DrumNotationSystem> systems)
+        /// <summary>The middle of the letters that show the sticking.</summary>
+        public float LetterY { get; }
+        /// <summary>The middle of the space for marks below each note. Only there if a sticking was given.</summary>
+        public float MarkY { get; }
+
+        private DrumNotationLayout(List<DrumNotationSystem> systems, bool hasStickings)
         {
             Systems = systems;
-            Top = MIN_TOP;
-            Bottom = MIN_BOTTOM;
+            // A sticking takes the room that is otherwise kept free to tell the lines apart
+            Top = hasStickings ? MIN_TOP_WITH_STICKING : MIN_TOP;
+            Bottom = hasStickings ? 0f : MIN_BOTTOM;
             foreach (var system in systems)
             {
                 foreach (var glyph in system.Glyphs)
@@ -200,6 +237,31 @@ namespace YARG.Core.Chart
                     Top = Math.Max(Top, bar.Top + EDGE_SPACE);
                     Bottom = Math.Min(Bottom, bar.Bottom - EDGE_SPACE);
                 }
+            }
+
+            if (hasStickings)
+            {
+                // As close to the staff as the lowest sign allows
+                float lowest = -EDGE_SPACE;
+                foreach (var system in systems)
+                {
+                    foreach (var bar in system.Bars)
+                    {
+                        lowest = Math.Min(lowest, bar.Bottom - EDGE_SPACE);
+                    }
+
+                    foreach (var glyph in system.Glyphs)
+                    {
+                        if (glyph.Character is ACCENT_BELOW or TRIPLET)
+                        {
+                            lowest = Math.Min(lowest, glyph.Y + GetMarkExtent(glyph.Character).Below - EDGE_SPACE);
+                        }
+                    }
+                }
+
+                LetterY = lowest - LETTER_HEIGHT / 2;
+                MarkY = LetterY - (LETTER_HEIGHT + MARK_HEIGHT) / 2;
+                Bottom = Math.Min(Bottom, MarkY - MARK_HEIGHT / 2);
             }
         }
 
@@ -222,7 +284,11 @@ namespace YARG.Core.Chart
         /// <param name="measures">What to lay out, from <see cref="DrumNotation.Create"/>.</param>
         /// <param name="resolution">Ticks for each quarter note.</param>
         /// <param name="width">The width of a line, in staff spaces.</param>
-        public static DrumNotationLayout Create(IReadOnlyList<DrumNotationMeasure> measures, uint resolution, float width)
+        /// <param name="stickings">
+        /// Strokes to write the hand and the grace notes of, by their tick. Empty to only leave room for marks.
+        /// </param>
+        public static DrumNotationLayout Create(IReadOnlyList<DrumNotationMeasure> measures, uint resolution, float width,
+            IReadOnlyDictionary<uint, DrumStroke>? stickings = null)
         {
             var systems = new List<DrumNotationSystem>();
             var columns = measures.Select(i => GetColumns(i, resolution)).ToList();
@@ -233,7 +299,8 @@ namespace YARG.Core.Chart
                 int last = first;
                 while (last < measures.Count)
                 {
-                    float nextFixed = fixedWidth + MEASURE_PADDING + (ShowsTimeSignature(last) ? TIME_SIGNATURE_WIDTH : 0f);
+                    float nextFixed = fixedWidth + MEASURE_PADDING + (ShowsTimeSignature(last) ? TIME_SIGNATURE_WIDTH : 0f) +
+                        columns[last].Sum(i => GetGraceWidth(i.Tick));
                     float nextColumns = columnWidth + columns[last].Sum(i => i.Width);
                     if (last > first && nextFixed + nextColumns > width)
                     {
@@ -262,11 +329,13 @@ namespace YARG.Core.Chart
                     x += MEASURE_PADDING;
                     foreach (var (tick, columnSpace) in columns[i])
                     {
+                        x += GetGraceWidth(tick);
                         system.Columns.Add((tick, x));
                         x += columnSpace * stretch;
                     }
 
                     AddMeasure(system, measures[i], x);
+                    AddStickings(system, columns[i], stickings);
                     AddBar(system, x - LINE_THICKNESS, 0f, x, 4f);
                 }
 
@@ -280,7 +349,10 @@ namespace YARG.Core.Chart
                 first = last;
             }
 
-            return new DrumNotationLayout(systems);
+            return new DrumNotationLayout(systems, stickings is not null);
+
+            float GetGraceWidth(uint tick) =>
+                stickings is not null && stickings.TryGetValue(tick, out var stroke) ? stroke.Graces.Count * GRACE_WIDTH : 0f;
 
             bool ShowsTimeSignature(int index) => index == 0 ||
                 measures[index].TimeSignature.Numerator != measures[index - 1].TimeSignature.Numerator ||
@@ -318,6 +390,33 @@ namespace YARG.Core.Chart
             }
 
             return columns;
+        }
+
+        private static void AddStickings(DrumNotationSystem system, List<(uint Tick, float Width)> columns,
+            IReadOnlyDictionary<uint, DrumStroke>? stickings)
+        {
+            foreach (var (tick, _) in columns)
+            {
+                if (stickings is null || !stickings.TryGetValue(tick, out var stroke))
+                {
+                    continue;
+                }
+
+                float x = system.GetColumnX(tick);
+                float y = DrumNotation.GetStaffPosition(stroke.Pad) / 2f;
+                system.LetterList.Add(new DrumNotationLetter(stroke.Hand, false, x + HEAD_WIDTH / 2));
+                for (int i = 0; i < stroke.Graces.Count; i++)
+                {
+                    float graceX = x - (stroke.Graces.Count - i) * GRACE_WIDTH;
+                    AddGlyph(system, GRACE_NOTE, graceX, y);
+                    system.LetterList.Add(new DrumNotationLetter(stroke.Graces[i], true, graceX + GRACE_HEAD_WIDTH / 2));
+                }
+
+                if (stroke.IsBuzz)
+                {
+                    AddGlyph(system, BUZZ, GetStemX(x, isFeet: false) + STEM_THICKNESS / 2, y + STEM_LENGTH / 2);
+                }
+            }
         }
 
         private static void AddTimeSignature(DrumNotationSystem system, TimeSignatureChange timeSignature, float x)
