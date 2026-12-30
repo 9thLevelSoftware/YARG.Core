@@ -81,8 +81,9 @@ namespace YARG.Core.Chart
         /// </summary>
         public bool IsReviewDue(DrumExercise exercise, DateTime now)
         {
-            return IsLearned(exercise) && Exercises[exercise.Id] is { LastReview: { } last } progress &&
-                (now - last).TotalDays >= GetReviewDays(progress);
+            // Progress from before there were reviews has no date
+            return IsLearned(exercise) && (Exercises[exercise.Id] is not { LastReview: { } last } progress ||
+                (now - last).TotalDays >= GetReviewDays(progress));
         }
 
         private static int GetReviewDays(DrumExerciseProgress progress)

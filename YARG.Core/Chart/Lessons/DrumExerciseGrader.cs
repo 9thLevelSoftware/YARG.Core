@@ -37,6 +37,8 @@ namespace YARG.Core.Chart
         AlwaysLate,
         /// <summary>Even enough to pass, but many hits were visibly off.</summary>
         Loose,
+        /// <summary>Good, apart from one drum: <see cref="DrumExerciseResult.WeakestPad"/>.</summary>
+        WeakPad,
         None,
     }
 
@@ -284,10 +286,11 @@ namespace YARG.Core.Chart
             }
 
             // The advice has to agree with how the hits were shown
-            return result.AverageOffset > ON_TIME ? DrumLessonAdvice.AlwaysLate
+            var advice = result.AverageOffset > ON_TIME ? DrumLessonAdvice.AlwaysLate
                 : result.AverageOffset < -ON_TIME ? DrumLessonAdvice.AlwaysEarly
                 : hits.Count(i => Math.Abs(i.Offset) > ON_TIME) > hits.Count * MAX_OFF_PART ? DrumLessonAdvice.Loose
                 : DrumLessonAdvice.None;
+            return advice == DrumLessonAdvice.None && result.WeakestPad is not null ? DrumLessonAdvice.WeakPad : advice;
 
             static double GetPlainVelocity(List<Note> notes) =>
                 notes.Where(i => i.Stroke.Type == DrumNoteType.Neutral).Select(i => (double) i.Velocity).DefaultIfEmpty(0).Average();

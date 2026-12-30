@@ -214,14 +214,18 @@ namespace YARG.Core.Chart
         /// <summary>The distance from one line of music to the next.</summary>
         public float Height => Top - Bottom;
 
+        /// <summary>How much the tightest line is squeezed to fit the width. At least 1 if there's room for all of it.</summary>
+        public float Stretch { get; }
+
         /// <summary>The middle of the letters that show the sticking.</summary>
         public float LetterY { get; }
         /// <summary>The middle of the space for marks below each note. Only there if a sticking was given.</summary>
         public float MarkY { get; }
 
-        private DrumNotationLayout(List<DrumNotationSystem> systems, bool hasStickings)
+        private DrumNotationLayout(List<DrumNotationSystem> systems, float stretch, bool hasStickings)
         {
             Systems = systems;
+            Stretch = stretch;
             // A sticking takes the room that is otherwise kept free to tell the lines apart
             Top = hasStickings ? MIN_TOP_WITH_STICKING : MIN_TOP;
             Bottom = hasStickings ? 0f : MIN_BOTTOM;
@@ -296,6 +300,7 @@ namespace YARG.Core.Chart
         {
             var systems = new List<DrumNotationSystem>();
             var columns = measures.Select(i => GetColumns(i, resolution)).ToList();
+            float minStretch = MAX_STRETCH;
             for (int first = 0; first < measures.Count;)
             {
                 float fixedWidth = CLEF_WIDTH;
@@ -318,6 +323,7 @@ namespace YARG.Core.Chart
 
                 // Fill the line, or squeeze a single measure that is too long for it
                 float stretch = Math.Min(MAX_STRETCH, Math.Max(0.1f, (width - fixedWidth) / columnWidth));
+                minStretch = Math.Min(minStretch, stretch);
 
                 var system = new DrumNotationSystem(measures[first].Tick, measures[last - 1].TickEnd, first + 1);
                 float x = CLEF_WIDTH;
@@ -353,7 +359,7 @@ namespace YARG.Core.Chart
                 first = last;
             }
 
-            return new DrumNotationLayout(systems, stickings is not null);
+            return new DrumNotationLayout(systems, minStretch, stickings is not null);
 
             float GetGraceWidth(uint tick) =>
                 stickings is not null && stickings.TryGetValue(tick, out var stroke) ? stroke.Graces.Count * GRACE_WIDTH : 0f;
