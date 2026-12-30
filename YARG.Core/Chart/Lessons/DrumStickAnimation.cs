@@ -230,9 +230,16 @@ namespace YARG.Core.Chart
                 return 0;
             }
 
-            var hit = hits.LastOrDefault(i => i.Time <= time);
-            hand = hit.Hand;
-            return hit.Strength * (float) (1 - GetProgress(time, hit.Time, FLASH_TIME));
+            for (int i = hits.Length - 1; i >= 0; i--)
+            {
+                if (hits[i].Time <= time)
+                {
+                    hand = hits[i].Hand;
+                    return hits[i].Strength * (float) (1 - GetProgress(time, hits[i].Time, FLASH_TIME));
+                }
+            }
+
+            return 0;
         }
 
         private static float GetStickHeight(Hit? previous, Hit? next, double time)
