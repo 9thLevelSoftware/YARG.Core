@@ -51,6 +51,13 @@ namespace YARG.Core.Chart
             return GetCountInBeats(exercise) * 60 / tempo;
         }
 
+        /// <summary>How long before its note a grace note is, in seconds.</summary>
+        internal static double GetGraceGap(DrumStroke stroke, int index)
+        {
+            double distance = stroke.Graces.Count == 1 ? FLAM_GRACE : DRAG_GRACE;
+            return distance * (stroke.Graces.Count - index);
+        }
+
         /// <param name="tempo">In beats per minute.</param>
         /// <param name="hasDrums">Whether to play the exercise, or only the click.</param>
         public static byte[] CreateWav(DrumExercise exercise, double tempo, bool hasDrums)
@@ -95,10 +102,9 @@ namespace YARG.Core.Chart
 
             Add(samples, sound, time, volume);
 
-            double distance = stroke.Graces.Count == 1 ? FLAM_GRACE : DRAG_GRACE;
-            for (int i = 1; i <= stroke.Graces.Count; i++)
+            for (int i = 0; i < stroke.Graces.Count; i++)
             {
-                Add(samples, sound, time - i * distance, 0.2);
+                Add(samples, sound, time - GetGraceGap(stroke, i), 0.2);
             }
 
             if (stroke.IsBuzz)
